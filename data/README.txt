@@ -38,8 +38,9 @@ Good to know
   - Tray icon (asked at install): shows whether the service runs and
     the Fireface is connected; click opens the mixer, right click has a
     menu. GNOME needs the AppIndicator extension. Hyprland doesn't read
-    autostart entries: add "exec-once = ~/opt/Ember800/ember800-tray" to
-    hyprland.conf and use a bar with a tray (Waybar "tray" module).
+    autostart entries: add hl.exec_cmd("~/opt/Ember800/ember800-tray")
+    to its config (older versions: "exec-once = ~/opt/Ember800/ember800-tray"
+    in hyprland.conf) and use a bar with a tray (Waybar "tray" module).
   - Nothing else to install: FFADO or other FireWire control software is
     not needed. Better not to run another one alongside Ember800, they
     would overwrite each other's settings.

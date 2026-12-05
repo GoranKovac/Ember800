@@ -221,8 +221,9 @@ EOF
     start_tray
     case "${XDG_CURRENT_DESKTOP:-}" in
         *GNOME*) say "GNOME shows tray icons only with the AppIndicator extension (on in Ubuntu)." ;;
-        *Hyprland*) say "Hyprland doesn't read autostart entries: add to hyprland.conf
-    exec-once = $PREFIX/ember800-tray
+        *Hyprland*) say "Hyprland doesn't read autostart entries: add to its config
+    hl.exec_cmd(\"$PREFIX/ember800-tray\")     (newer Hyprland, hyprland.lua)
+    exec-once = $PREFIX/ember800-tray         (older, hyprland.conf)
 and use a bar with a tray (Waybar: the \"tray\" module)." ;;
     esac
 }
