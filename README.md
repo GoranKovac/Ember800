@@ -13,8 +13,14 @@ single HTML file built into the service.
 
 ## Install
 
-Download `Ember800-<version>-linux-x86_64.run` and run it — see
+Download `Ember800-<version>-linux-<arch>.run` from
+[Releases](https://github.com/Ilya-audio/Ember800/releases) and run it — see
 [data/README.txt](data/README.txt) (shipped next to the installer).
+
+Nothing else to install: the `snd-fireface` driver is part of the Linux
+kernel, and FFADO or any other FireWire control software is not needed
+(better not to run another one alongside, they would overwrite each
+other's settings).
 
 ## Build
 
@@ -42,8 +48,9 @@ first (`systemctl --user stop ember800d`) or test without the device
 ## Credits
 
 Register addresses and layouts come from the open work of the FFADO
-project and the Linux `snd-fireface` driver / snd-firewire-ctl-services
-(Takashi Sakamoto). No code was copied from them.
+project and of Takashi Sakamoto, who maintains the Linux FireWire stack
+and the `snd-fireface` driver. No code was copied from them, and none of
+their software is needed to run Ember800.
 
 Tested with a Fireface 800, firmware 0x24d.
 

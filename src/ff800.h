@@ -113,8 +113,9 @@ int ff800_set_rate(struct ff800 *d, unsigned rate);
 int ff800_read_revision(struct ff800 *d, uint32_t *rev);
 
 /* Peak levels since the previous read (the unit resets them on read).
- * Linear, 0 .. FF800_METER_MAX (0 dBFS). Layout from snd-firewire-ctl-services
- * (protocols/fireface, former.rs / ff800.rs): last of three regions. */
+ * Linear, 0 .. FF800_METER_MAX (0 dBFS). Layout as documented in
+ * Takashi Sakamoto's FireWire audio work (Fireface "former" protocol):
+ * last of three regions. */
 #define FF800_METER_MAX 0x7fffff00u
 struct ff800_meters {
     uint32_t input[FF800_NCH];     /* hardware inputs */

@@ -34,6 +34,9 @@ After installing
                                    service runs: status, flash, show)
 
 Good to know
+  - Nothing else to install: FFADO or other FireWire control software is
+    not needed. Better not to run another one alongside Ember800, they
+    would overwrite each other's settings.
   - One page controls the unit at a time; another one shows who has
     control and connects by itself when that page closes.
   - Without a login the service reaches the Fireface only if you are in
