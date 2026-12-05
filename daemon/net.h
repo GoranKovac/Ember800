@@ -41,6 +41,9 @@ void net_shutdown(void);
 
 /* True if the listening address is loopback only. */
 bool net_listen_is_loopback(void);
+/* Listening on one particular address, the service also takes
+ * 127.0.0.1:same port: 1 = yes, 0 = not needed, -errno = that failed. */
+int net_listen_local(void);
 
 void net_http_reply(struct net_client *c, int status, const char *content_type,
                     const void *body, size_t len);

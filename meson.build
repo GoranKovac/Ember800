@@ -3,7 +3,7 @@
 project(
     'ember800',
     'c',
-    version: '1.0.1',
+    version: '1.1.0',
     meson_version: '>= 1.1.0',
     default_options: [
         'warning_level=2',
@@ -39,3 +39,9 @@ executable('ember800d',
            files('daemon/ember800d.c', 'daemon/net.c', 'daemon/json.c'), web_c,
            dependencies: core_dep, install: true)
 
+
+# ---------- tray icon ----------
+# Links straight to libsystemd.so.0 (sd-bus), declared in tray/sdbus.h:
+# no systemd development package is needed to build it.
+executable('ember800-tray', files('tray/ember800-tray.c'),
+           link_args: ['-l:libsystemd.so.0'], install: true)

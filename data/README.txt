@@ -26,6 +26,7 @@ service, ember800d, started at boot even without a login (linger).
 
 After installing
   ember800-setup --lan | --local      switch the mode
+  ember800-setup --tray | --no-tray   add or remove the tray icon
   ember800-setup --uninstall          remove (settings stay)
   ember800-setup --delete-settings    remove with the settings
   systemctl --user status|restart|stop ember800d
@@ -34,6 +35,11 @@ After installing
                                    service runs: status, flash, show)
 
 Good to know
+  - Tray icon (asked at install): shows whether the service runs and
+    the Fireface is connected; click opens the mixer, right click has a
+    menu. GNOME needs the AppIndicator extension. Hyprland doesn't read
+    autostart entries: add "exec-once = ~/opt/Ember800/ember800-tray" to
+    hyprland.conf and use a bar with a tray (Waybar "tray" module).
   - Nothing else to install: FFADO or other FireWire control software is
     not needed. Better not to run another one alongside Ember800, they
     would overwrite each other's settings.

@@ -488,6 +488,18 @@ static void on_http(struct net_client *c, const struct net_request *r, void *use
         net_http_reply(c, 200, "image/svg+xml", ff800_web_icon, ff800_web_icon_len);
         return;
     }
+    if (strcmp(r->path, "/status") == 0) {      /* for the tray icon: no control slot taken */
+        if (!token_ok(r->query)) {
+            net_http_reply(c, 403, "text/plain", "forbidden\n", 10);
+            return;
+        }
+        struct sbuf b = { 0 };
+        put_status(&b);
+        if (b.failed || !b.p) net_http_reply(c, 500, "text/plain", "error\n", 6);
+        else net_http_reply(c, 200, "application/json", b.p, b.len);
+        sb_free(&b);
+        return;
+    }
     if (strcmp(r->path, "/") != 0 && strcmp(r->path, "/index.html") != 0) {
         net_http_reply(c, 404, "text/plain", "not found\n", 10);
         return;
@@ -657,6 +669,11 @@ int main(int argc, char **argv)
     if (token[0]) logf_("listening on %s — open http://<this host>:%s/?token=%s", listen_addr,
                         strrchr(listen_addr, ':') ? strrchr(listen_addr, ':') + 1 : "8800", token);
     else          logf_("listening on http://%s/", listen_addr);
+    if (net_listen_local() > 0)
+        logf_("and on 127.0.0.1 (same port) for this machine");
+    else if (net_listen_local() < 0)
+        logf_("could not also listen on 127.0.0.1: %s (the tray icon won't see the service)",
+              strerror(-net_listen_local()));
 
     /* Saved state is authoritative; first run takes the unit's flash */
     ff800_config_default(&dev.cfg);

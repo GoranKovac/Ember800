@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+<!-- SPDX-License-Identifier: MIT
+     SPDX-FileCopyrightText: Copyright (c) 2026 Ilya Kuznetsov · Rooftop Studio
+     Ember800 tray icon, 24px grid: service running, Fireface connected. A FireWire 400 (6-pin) port
+     face, three contacts on top and three below, drawn on whole pixels with
+     equal walls so it stays sharp at this size; the dot is cut out of the
+     port so it reads on any panel. -->
+<mask id="m"><rect width="24" height="24" fill="#fff"/><circle cx="20.5" cy="20.5" r="5" fill="#000"/></mask>
+<path fill="#ffffff" fill-rule="evenodd" mask="url(#m)" d="M5 3H23V4H24V20H23V21H5V20H4V19H3V18H2V17H1V16H0V8H1V7H2V6H3V5H4V4H5Z M5 6H8V9H10V6H12V9H14V6H16V9H18V6H21V18H18V15H16V18H14V15H12V18H10V15H8V18H5V17H4V16H3V8H4V7H5Z"/>
+<circle cx="20.5" cy="20.5" r="3.5" fill="#3ccf5a"/>
+</svg>

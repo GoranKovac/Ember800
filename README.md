@@ -41,7 +41,8 @@ first (`systemctl --user stop ember800d`) or test without the device
                 state file (state.c), command line tool (ember800ctl.c)
     daemon/     ember800d: HTTP + WebSocket server (net.c), JSON (json.c), service (ember800d.c)
     web/        the page (index.html)
-    data/       service unit, icon, user readme
+    tray/       ember800-tray: tray icon (StatusNotifierItem + dbusmenu over sd-bus)
+    data/       service unit, icons (tray/: tray state icons), user readme
     tools/      bin2c (embeds the page), setup.sh (installer), mkrun.sh (builds the .run)
     docs/       FF800_REGISTERS.md — register notes
 

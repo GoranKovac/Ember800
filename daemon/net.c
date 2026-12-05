@@ -43,6 +43,8 @@ struct net_client {
 };
 
 static int g_listen = -1;
+static int g_local = -1;         /* extra 127.0.0.1 listener, see net_listen */
+static int g_local_state;        /* 0 not needed, 1 listening, -errno failed */
 static bool g_loopback;
 static struct net_client *g_clients[MAX_CLIENTS];
 static const struct net_callbacks *g_cb;
@@ -165,10 +167,34 @@ int net_listen(const char *addr, const struct net_callbacks *cb, void *user)
             setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &zero, sizeof zero);
         }
         if (bind(fd, ai->ai_addr, ai->ai_addrlen) == 0 && listen(fd, 16) == 0) {
-            if (ai->ai_family == AF_INET)
-                g_loopback = (ntohl(((struct sockaddr_in *)ai->ai_addr)->sin_addr.s_addr) >> 24) == 127;
-            else
-                g_loopback = IN6_IS_ADDR_LOOPBACK(&((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr);
+            bool any, v4lo = false;
+            if (ai->ai_family == AF_INET) {
+                in_addr_t a = ntohl(((struct sockaddr_in *)ai->ai_addr)->sin_addr.s_addr);
+                g_loopback = v4lo = (a >> 24) == 127;
+                any = a == INADDR_ANY;
+            } else {
+                const struct in6_addr *a = &((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;
+                g_loopback = IN6_IS_ADDR_LOOPBACK(a);
+                any = IN6_IS_ADDR_UNSPECIFIED(a);   /* [::] takes IPv4 too */
+            }
+            /* On one particular address (a LAN card, [::1]) also take
+             * 127.0.0.1:port, so this machine — the tray, a local browser —
+             * always finds the service at the same place. */
+            if (!v4lo && !any) {
+                struct sockaddr_in lo = { .sin_family = AF_INET,
+                                          .sin_port = ((struct sockaddr_in *)ai->ai_addr)->sin_port };
+                if (ai->ai_family == AF_INET6) lo.sin_port = ((struct sockaddr_in6 *)ai->ai_addr)->sin6_port;
+                lo.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+                int lfd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+                if (lfd >= 0) setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+                if (lfd >= 0 && bind(lfd, (struct sockaddr *)&lo, sizeof lo) == 0 && listen(lfd, 16) == 0) {
+                    g_local = lfd;
+                    g_local_state = 1;
+                } else {
+                    g_local_state = -errno;
+                    if (lfd >= 0) close(lfd);
+                }
+            }
             break;
         }
         close(fd);
@@ -184,6 +210,7 @@ int net_listen(const char *addr, const struct net_callbacks *cb, void *user)
 }
 
 bool net_listen_is_loopback(void) { return g_loopback; }
+int net_listen_local(void) { return g_local_state; }
 
 /* ---------- clients ---------- */
 
@@ -199,12 +226,12 @@ static void client_free(int i)
     g_clients[i] = NULL;
 }
 
-static void accept_clients(void)
+static void accept_clients(int lfd)
 {
     for (;;) {
         struct sockaddr_storage sa;
         socklen_t sl = sizeof sa;
-        int fd = accept4(g_listen, (struct sockaddr *)&sa, &sl, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        int fd = accept4(lfd, (struct sockaddr *)&sa, &sl, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if (fd < 0) return;
         int slot = -1;
         for (int i = 0; i < MAX_CLIENTS; i++) if (!g_clients[i]) { slot = i; break; }
@@ -514,10 +541,11 @@ static void housekeeping(void)
 void net_poll(int timeout_ms)
 {
     housekeeping();
-    struct pollfd pfd[MAX_CLIENTS + 1];
-    int idx[MAX_CLIENTS + 1];
+    struct pollfd pfd[MAX_CLIENTS + 2];
+    int idx[MAX_CLIENTS + 2];
     int n = 0;
     if (g_listen >= 0) { pfd[n] = (struct pollfd){ .fd = g_listen, .events = POLLIN }; idx[n++] = -1; }
+    if (g_local >= 0)  { pfd[n] = (struct pollfd){ .fd = g_local, .events = POLLIN }; idx[n++] = -1; }
     for (int i = 0; i < MAX_CLIENTS; i++) {
         struct net_client *c = g_clients[i];
         if (!c) continue;
@@ -531,7 +559,7 @@ void net_poll(int timeout_ms)
     if (r <= 0) return;
     for (int k = 0; k < n; k++) {
         if (!pfd[k].revents) continue;
-        if (idx[k] < 0) { accept_clients(); continue; }
+        if (idx[k] < 0) { accept_clients(pfd[k].fd); continue; }
         const int i = idx[k];
         if (g_clients[i] && (pfd[k].revents & (POLLIN | POLLHUP | POLLERR))) client_read(i);
         if (g_clients[i] && (pfd[k].revents & POLLOUT)) client_write(i);
@@ -545,5 +573,6 @@ void net_shutdown(void)
 {
     for (int i = 0; i < MAX_CLIENTS; i++) client_free(i);
     if (g_listen >= 0) close(g_listen);
-    g_listen = -1;
+    if (g_local >= 0) close(g_local);
+    g_listen = g_local = -1;
 }

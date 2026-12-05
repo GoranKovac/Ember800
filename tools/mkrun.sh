@@ -46,12 +46,12 @@ compile_in_container() {
             img="$(find_image "$engine" linux-rocky9)"
             script=". /opt/rh/gcc-toolset-13/enable
                     [ -d $BUILD ] || meson setup $BUILD --buildtype=release
-                    ninja -C $BUILD && strip $BUILD/ember800d $BUILD/ember800ctl" ;;
+                    ninja -C $BUILD && strip $BUILD/ember800d $BUILD/ember800ctl $BUILD/ember800-tray" ;;
         linux-arm64)
             ARCH=aarch64; BUILD="build-linux-$ARCH"
             img="$(find_image "$engine" linux-arm64-rocky9)"
             script="[ -d $BUILD ] || meson setup $BUILD --buildtype=release --cross-file=/opt/aarch64-linux.ini
-                    ninja -C $BUILD && llvm-strip $BUILD/ember800d $BUILD/ember800ctl" ;;
+                    ninja -C $BUILD && llvm-strip $BUILD/ember800d $BUILD/ember800ctl $BUILD/ember800-tray" ;;
     esac
     local args=(run --rm -v "$ROOT:/src:z" -w /src)
     if [ "$engine" = podman ]; then args+=(--userns=keep-id); else args+=(--user "$(id -u):$(id -g)"); fi
@@ -63,7 +63,7 @@ compile_here() {
     ARCH="$(uname -m)"; BUILD=build-release
     [ -d $BUILD ] || meson setup $BUILD --buildtype=release >/dev/null
     ninja -C $BUILD >/dev/null
-    strip $BUILD/ember800d $BUILD/ember800ctl
+    strip $BUILD/ember800d $BUILD/ember800ctl $BUILD/ember800-tray
 }
 
 # the newest glibc symbol version the binaries need
@@ -74,9 +74,11 @@ glibc_needed() {
 pack() {
     local name="Ember800-$VERSION-linux-$ARCH" stage sum out
     stage="$(mktemp -d)"
-    mkdir -p "$stage/Ember800"
-    install -m 755 "$BUILD/ember800d" "$BUILD/ember800ctl" "$stage/Ember800/"
-    install -m 644 data/ember800d.service data/ember800.svg LICENSE "$stage/Ember800/"
+    mkdir -p "$stage/Ember800/tray/16"
+    install -m 755 "$BUILD/ember800d" "$BUILD/ember800ctl" "$BUILD/ember800-tray" "$stage/Ember800/"
+    install -m 644 data/tray/*.svg "$stage/Ember800/tray/"
+    install -m 644 data/tray/16/*.svg "$stage/Ember800/tray/16/"
+    install -m 644 data/ember800d.service LICENSE "$stage/Ember800/"
     sed "s/x86_64/$ARCH/g" data/README.txt > "$stage/Ember800/README.txt"
     echo "$VERSION" > "$stage/Ember800/VERSION"
     tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$stage/payload.tar.gz" Ember800
@@ -91,7 +93,7 @@ pack() {
     } > "$out"
     chmod 755 "$out"
     install -m 644 "$stage/Ember800/README.txt" "dist/$name-README.txt"
-    echo "$out ($(du -h "$out" | cut -f1), needs $(glibc_needed "$BUILD/ember800d" "$BUILD/ember800ctl"))"
+    echo "$out ($(du -h "$out" | cut -f1), needs $(glibc_needed "$BUILD/ember800d" "$BUILD/ember800ctl" "$BUILD/ember800-tray"))"
     rm -rf "$stage"
 }
 

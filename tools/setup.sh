@@ -9,12 +9,14 @@
 # Installed, the same script without the archive becomes
 # ~/opt/Ember800/ember800-setup: it removes the program and switches the mode.
 #
-#   ./Ember800-...run                 install (asks: this machine only or network)
+#   ./Ember800-...run                 install (asks: this machine only or network, tray icon)
 #   ./Ember800-...run --local         install, page reachable from this machine only
 #   ./Ember800-...run --lan           install, page open to the network (with a token)
 #   ember800-setup --local | --lan    switch the mode of the installed service
 #   ember800-setup --uninstall        remove (settings stay; --delete-settings removes them)
-#   --quiet                        no questions (installs --local unless --lan)
+#   --tray | --no-tray            with or without the tray icon (asked otherwise);
+#                                  on the installed copy: switch it on or off
+#   --quiet                        no questions (--local unless --lan; tray if there is a desktop)
 #   --version, --help
 #
 # Goes to ~/opt/Ember800 and ~/.config/systemd/user, no root needed: the
@@ -37,10 +39,14 @@ UNIT="$UNITS/ember800d.service"
 ENVFILE="$CONF/ember800d.env"
 DESKTOP="$APPS/ember800.desktop"
 ICON="$ICONS/scalable/apps/ember800.svg"
+TRAY_ICONS="$ICONS/scalable/status"     # 24 px grid, any size
+TRAY_ICONS16="$ICONS/16x16/status"     # 16 px grid: sharp in 16 px panels
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/ember800-tray.desktop"
 PORT=8800
 
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 QUIET=0
+TRAY=""                     # yes | no | "" = decide (ask)
 
 say()  { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
 warn() { printf '\n!! %s\n' "$*" >&2; }
@@ -49,6 +55,9 @@ die()  { printf 'ember800-setup: %s\n' "$*" >&2; exit 1; }
 installed()    { [ -x "$PREFIX/ember800d" ]; }
 have_systemd() { command -v systemctl >/dev/null && systemctl --user show-environment >/dev/null 2>&1; }
 lan_mode()     { grep -q '0\.0\.0\.0' "$ENVFILE" 2>/dev/null; }
+has_desktop()  { [ -n "${XDG_CURRENT_DESKTOP:-}${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; }
+in_session()   { [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; }
+tray_on()      { [ -f "$AUTOSTART" ]; }
 
 # ---------- the archive inside this file ----------
 
@@ -160,44 +169,110 @@ migrate_old() {
           "$ICONS/scalable/apps/ff800.svg" "$ICONS/scalable/apps/ff800-mixer.svg"
 }
 
+# ---------- tray icon ----------
+
+# yes or no: --tray / --no-tray; --quiet: if there is a desktop; else ask
+decide_tray() {
+    [ -n "$TRAY" ] && return 0
+    local def=n
+    if has_desktop || tray_on; then def=y; fi
+    if [ "$QUIET" = 1 ]; then
+        [ $def = y ] && TRAY=yes || TRAY=no
+        return 0
+    fi
+    local a hint="[y/N]"
+    [ $def = y ] && hint="[Y/n]"
+    a="$(ask "Tray icon (shows the state, click opens the mixer)? $hint")"
+    case "${a:-$def}" in [Yy]*) TRAY=yes ;; *) TRAY=no ;; esac
+}
+
+stop_tray() {
+    if pkill -x ember800-tray 2>/dev/null; then sleep 0.3; fi
+    return 0
+}
+
+start_tray() {
+    stop_tray
+    if in_session; then
+        setsid -f "$PREFIX/ember800-tray" </dev/null >/dev/null 2>&1 || true
+        say "Tray icon started."
+    else
+        say "The tray icon starts at the next desktop login."
+    fi
+}
+
+# Autostart entry and the state icons (kept in $PREFIX/tray for later)
+enable_tray() {
+    mkdir -p "$TRAY_ICONS" "$TRAY_ICONS16" "$(dirname "$AUTOSTART")"
+    install -m 644 "$PREFIX"/tray/*.svg "$TRAY_ICONS/"
+    install -m 644 "$PREFIX"/tray/16/*.svg "$TRAY_ICONS16/"
+    cat > "$AUTOSTART" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Ember800 tray icon
+Comment=Fireface 800 service state; click to open the mixer
+Exec=$PREFIX/ember800-tray
+Icon=ember800-tray-ok
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+EOF
+    refresh_desktop
+    start_tray
+    case "${XDG_CURRENT_DESKTOP:-}" in
+        *GNOME*) say "GNOME shows tray icons only with the AppIndicator extension (on in Ubuntu)." ;;
+        *Hyprland*) say "Hyprland doesn't read autostart entries: add to hyprland.conf
+    exec-once = $PREFIX/ember800-tray
+and use a bar with a tray (Waybar: the \"tray\" module)." ;;
+    esac
+}
+
+disable_tray() {
+    stop_tray
+    rm -f "$AUTOSTART" "$TRAY_ICONS"/ember800-tray-*.svg "$TRAY_ICONS16"/ember800-tray-*.svg
+    refresh_desktop
+}
+
+do_tray() {
+    installed || die "Ember800 is not installed"
+    if [ "$1" = yes ]; then
+        [ -x "$PREFIX/ember800-tray" ] || die "this installation has no tray icon: install a newer version"
+        enable_tray
+    else
+        disable_tray
+        say "Tray icon removed."
+    fi
+}
+
 # ---------- actions ----------
 
 do_install() {
     local mode="$1"
     have_systemd || die "no systemd user session (systemctl --user): ember800d can still be run by hand"
+    decide_tray
     TMP="$(mktemp -d)"
     trap 'rm -rf "$TMP"' EXIT
     extract_payload "$TMP"
     local src="$TMP/Ember800"
 
-    # a running service holds the device and the binary: stop it first
+    # running programs hold the device and their binaries: stop them first
     systemctl --user stop ember800d 2>/dev/null || true
+    stop_tray
     migrate_old
-    mkdir -p "$PREFIX" "$BIN" "$UNITS"
-    install -m 755 "$src/ember800d" "$src/ember800ctl" "$PREFIX/"
+    mkdir -p "$PREFIX/tray/16" "$BIN" "$UNITS"
+    install -m 755 "$src/ember800d" "$src/ember800ctl" "$src/ember800-tray" "$PREFIX/"
     install -m 644 "$src/README.txt" "$src/VERSION" "$src/LICENSE" "$PREFIX/"
+    install -m 644 "$src"/tray/*.svg "$PREFIX/tray/"
+    install -m 644 "$src"/tray/16/*.svg "$PREFIX/tray/16/"
     write_setup_copy "$PREFIX/ember800-setup"
     ln -sfn "$PREFIX/ember800ctl" "$BIN/ember800ctl"
     ln -sfn "$PREFIX/ember800-setup" "$BIN/ember800-setup"
     sed "s|@BINDIR@|$PREFIX|g" "$src/ember800d.service" > "$UNIT"
     write_env "$mode"
 
-    # A menu entry that opens the page, where there is a desktop
-    if [ -n "${XDG_CURRENT_DESKTOP:-}" ] && command -v xdg-open >/dev/null; then
-        mkdir -p "$APPS" "$(dirname "$ICON")"
-        install -m 644 "$src/ember800.svg" "$ICON"
-        cat > "$DESKTOP" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Ember800
-Comment=Web mixer for the RME Fireface 800
-Exec=xdg-open http://127.0.0.1:$PORT/
-Icon=ember800
-Terminal=false
-Categories=AudioVideo;Audio;Mixer;
-EOF
-        refresh_desktop
-    fi
+    # Up to 1.1.0 there was an app menu entry with a fixed address; the
+    # tray icon opens the page now (and follows the port)
+    rm -f "$DESKTOP" "$ICON"
 
     systemctl --user daemon-reload
     systemctl --user enable ember800d >/dev/null 2>&1
@@ -207,6 +282,7 @@ EOF
     say ""
     say "Ember800 $VERSION installed: service ember800d, starts at boot."
     show_address
+    if [ "$TRAY" = yes ]; then enable_tray; else disable_tray; fi
     say "Log: journalctl --user -u ember800d    Remove / switch mode: ember800-setup --help"
 }
 
@@ -225,6 +301,7 @@ do_uninstall() {
     fi
     rm -f "$UNIT"
     have_systemd && systemctl --user daemon-reload 2>/dev/null || true
+    disable_tray
     rm -f "$DESKTOP" "$ICON"
     [ -L "$BIN/ember800ctl" ] && rm -f "$BIN/ember800ctl"
     [ -L "$BIN/ember800-setup" ] && rm -f "$BIN/ember800-setup"
@@ -261,11 +338,13 @@ menu() {
         if lan_mode; then say "Installed, the page is open to the network."; else say "Installed, the page is for this machine only."; fi
         say "  1) this machine only"
         say "  2) open to the network (with a token)"
-        say "  3) uninstall"
+        if tray_on; then say "  3) remove the tray icon"; else say "  3) add the tray icon"; fi
+        say "  4) uninstall"
         case "$(ask "Number (Enter: nothing):")" in
             1) do_mode local ;;
             2) do_mode lan ;;
-            3) do_uninstall 0 ;;
+            3) if tray_on; then do_tray no; else do_tray yes; fi ;;
+            4) do_uninstall 0 ;;
             *) say "Nothing changed." ;;
         esac
     fi
@@ -281,6 +360,8 @@ for a in "$@"; do
         --uninstall) ACTION=uninstall ;;
         --delete-settings) ACTION=uninstall; PURGE=1 ;;
         --quiet) QUIET=1 ;;
+        --tray) TRAY=yes ;;
+        --no-tray) TRAY=no ;;
         --version) echo "Ember800 $VERSION"; exit 0 ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown option $a (see --help)" ;;
@@ -292,6 +373,9 @@ if [ "$ACTION" = uninstall ]; then
 elif [ -n "$(payload_line)" ]; then              # the .run file installs
     if [ -n "$MODE" ] || [ "$QUIET" = 1 ]; then do_install "${MODE:-local}"; else menu; fi
 else                                             # installed copy
-    if [ -n "$MODE" ]; then do_mode "$MODE"; elif [ "$QUIET" = 1 ]; then usage; else menu; fi
+    if [ -n "$MODE" ] || [ -n "$TRAY" ]; then
+        [ -n "$MODE" ] && do_mode "$MODE"
+        [ -n "$TRAY" ] && do_tray "$TRAY"
+    elif [ "$QUIET" = 1 ]; then usage; else menu; fi
 fi
 exit 0
