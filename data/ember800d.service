@@ -1,0 +1,13 @@
+[Unit]
+Description=Ember800 — web mixer for the RME Fireface 800
+
+[Service]
+# Options (listen address, token): ~/.config/ember800/ember800d.env, e.g.
+#   EMBER800D_ARGS=-l 0.0.0.0:8800
+EnvironmentFile=-%h/.config/ember800/ember800d.env
+ExecStart=@BINDIR@/ember800d $EMBER800D_ARGS
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

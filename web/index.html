@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT
+     SPDX-FileCopyrightText: Copyright (c) 2026 Ilya Kuznetsov · Rooftop Studio -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#303030">
+<title>Ember800</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<!-- ember800d web interface: TotalMix-style mixer + the device settings. -->
+<style>
+:root {
+  --bg: #222226; --card: #2e2e33; --card-border: #3c3c42; --header: #303034;
+  --fg: #f2f2f2; --dim: #9a9aa2; --accent: #3584e4; --accent-fg: #fff;
+  --btn: #3a3a40; --btn-hover: #46464d; --track: #4a4a52;
+  --ok: #33d17a; --warn: #f6d32d; --err: #e01b24;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+  font: 14px/1.3 "Cantarell", "Inter", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+body { display: flex; flex-direction: column; overflow: hidden; 
+  /* a mixer, not a document: no text selection, no native drag ghosts */
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button { font: inherit; color: inherit; }
+
+header { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--header);
+  border-bottom: 1px solid #1a1a1d; flex: none; }
+header .title { flex: 1; text-align: center; }
+header .title b { display: block; font-size: 15px; }
+header .title span { font-size: 12px; color: var(--dim); }
+.tabs { display: flex; gap: 4px; }
+.tabs button { background: none; border: 0; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+.tabs button:hover { background: var(--btn); }
+.tabs button.on { background: var(--btn-hover); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); flex: none; }
+.dot.on { background: var(--ok); }
+
+main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+.page { display: none; padding: 12px; overflow: auto; min-width: 0; }
+.page.on { display: block; flex: 1; }
+#mixer { display: flex; flex-direction: column; gap: 10px; min-height: 100%; width: max-content; min-width: 100%; }
+
+/* ---------- mixer ---------- */
+.row { background: var(--card); border: 1px solid var(--card-border); border-radius: 10px;
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 250px; }
+.row h2 { margin: 0; font-size: 15px; font-weight: 700; color: #78aeed; display: flex; gap: 10px; align-items: baseline; }
+.row.outputs h2 { color: var(--fg); }
+.row h2 small { font-size: 12px; font-weight: 400; color: var(--dim); }
+.strips { display: flex; gap: 3px; flex: 1; }
+.gap { width: 10px; flex: none; }
+.strip { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px 6px;
+  width: 64px; flex: none; border-radius: 8px; }
+.strip.pair { width: 72px; }
+/* each channel in its own frame, like a console strip */
+.strip { background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.07); }
+.strip.sel { background: rgba(53,132,228,.16); border-color: rgba(53,132,228,.45); }
+.name { width: 100%; border: 0; background: none; border-radius: 6px; padding: 2px 0 3px; text-align: center; line-height: 1.15; }
+.name small { display: block; font-size: 13px; color: #b4b4bc; }
+.name b { font-size: 15px; }
+.name i { display: block; font-size: 13px; font-style: normal; color: #b4b4bc; }
+.name.on i { color: var(--accent-fg); }
+button.name { cursor: pointer; }
+button.name:hover { background: var(--btn); }
+.name.on { background: var(--accent); color: var(--accent-fg); }
+.name.on small { color: var(--accent-fg); }
+
+.pan { width: 100%; height: 16px; position: relative; touch-action: none; cursor: ew-resize; }
+.pan::before { content: ""; position: absolute; left: 4px; right: 4px; top: 6px; height: 4px; border-radius: 2px; background: var(--track); }
+.pan i { position: absolute; top: 2px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #f6f5f4; box-shadow: 0 1px 2px #0008; }
+.pan.off { opacity: .3; pointer-events: none; }
+
+.fm { flex: 1; display: flex; gap: 3px; min-height: 90px; width: 100%; justify-content: center; }
+.fader { width: 28px; position: relative; touch-action: none; cursor: ns-resize; }
+.fader .track { position: absolute; left: 12px; width: 4px; top: 11px; bottom: 11px; border-radius: 2px; background: var(--track); }
+.fader .fill { position: absolute; left: 12px; width: 4px; bottom: 11px; border-radius: 2px; background: var(--accent); }
+.fader.muted .fill { background: var(--dim); opacity: .5; }
+.fader .tick { position: absolute; left: 2px; width: 4px; height: 1px; background: var(--dim); opacity: .6; }
+.fader .tick.zero { width: 8px; left: 0; background: var(--fg); opacity: .9; }
+.fader .cap { position: absolute; left: 1px; width: 26px; height: 22px; margin-top: -11px; border-radius: 4px;
+  background: #f6f5f4; box-shadow: 0 1px 2px #0009; }
+.fader .cap::before, .fader .cap::after { content: ""; position: absolute; left: 7px; right: 7px; height: 1px; background: #3038; }
+.fader .cap::before { top: 6px; } .fader .cap::after { bottom: 6px; }
+.fader .cap b { position: absolute; left: 5px; right: 5px; top: 10px; height: 1px; background: #303030; }
+
+.meter { display: flex; gap: 2px; padding: 11px 0; }
+.meter div { width: 5px; position: relative; background: rgba(74,74,82,.6); border-radius: 1px; overflow: hidden; }
+.meter .lv { position: absolute; left: 0; right: 0; bottom: 0; height: 100%;
+  background: linear-gradient(to top, var(--ok) 0 90%, var(--warn) 90% 99%, var(--err) 99%); clip-path: inset(100% 0 0 0); }
+.meter .pk { position: absolute; left: 0; right: 0; height: 1px; background: var(--fg); display: none; }
+.meter .clip { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--err); display: none; }
+
+.db { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.btns { display: flex; gap: 1px; }
+.chip { min-width: 18px; height: 20px; padding: 0 4px; border: 0; border-radius: 4px; background: var(--btn);
+  font-size: 12px; cursor: pointer; }
+.chip:hover { background: var(--btn-hover); }
+.chip.on { background: var(--accent); color: var(--accent-fg); }
+.chip.warn.on { background: var(--warn); color: #1e1e1e; }
+
+/* ---------- settings ---------- */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.seg { display: flex; flex-wrap: wrap; gap: 2px; background: var(--bg); border-radius: 7px; padding: 2px; }
+.seg button { flex: 1 1 0; min-width: 0; border: 0; border-radius: 5px; background: none; padding: 6px 4px;
+  cursor: pointer; white-space: nowrap; font-size: 13px; }
+.seg button:hover { background: var(--btn); }
+.seg button.on { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.seg.warn button.on { background: var(--warn); color: #1e1e1e; }
+.seg[hidden] { display: none; }
+.phtoggle { width: 100%; text-align: left; font-weight: 600; }
+.phtoggle.live { background: var(--warn); color: #1e1e1e; }
+.phtoggle.live:hover { background: #f8de55; }
+.togs { display: flex; flex-wrap: wrap; gap: 4px; }
+.togs button { flex: 1 1 auto; border: 0; border-radius: 6px; background: var(--btn); padding: 6px 10px;
+  cursor: pointer; white-space: nowrap; font-size: 13px; }
+.togs button:hover { background: var(--btn-hover); }
+.togs button.on { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.sub { font-size: 12px; color: var(--dim); margin-bottom: -4px; }
+.card h3 { margin: 0 0 6px; font-size: 14px; }
+.card .box { background: var(--card); border: 1px solid var(--card-border); border-radius: 8px; padding: 10px;
+  display: flex; flex-direction: column; gap: 8px; }
+.card label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.card input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.line { display: flex; align-items: center; gap: 10px; }
+.line .k { width: 80px; color: var(--dim); }
+select { flex: 1; font: inherit; color: var(--fg); background: var(--btn); border: 0; border-radius: 6px; padding: 5px 8px; }
+.btn { border: 0; border-radius: 6px; background: var(--btn); padding: 7px 10px; font-weight: 700; cursor: pointer; }
+.btn:hover { background: var(--btn-hover); }
+.btn.armed { background: var(--warn); color: #1e1e1e; }
+.wide { grid-column: 1 / -1; }
+#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #111; color: #fff;
+  padding: 8px 14px; border-radius: 8px; box-shadow: 0 2px 10px #000a; display: none; z-index: 10; }
+/* wide screen: mixer and settings side by side, each scrolls on its own */
+@media (min-width: 900px) {
+  #mixpane { display: block; flex: 1 1 auto; }
+  #settings { display: block; flex: 0 0 clamp(260px, 24%, 500px); border-left: 1px solid #1a1a1d; background: #26262a; }
+  body.nosettings #settings { display: none; }
+  #tab-mixer { display: none; }
+}
+@media (max-width: 520px) { header { padding: 6px; gap: 6px; } .tabs button { padding: 6px 8px; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot" title="Connection"></span>
+  <div class="title"><b>Fireface 800</b><span id="sub">Connecting…</span></div>
+  <div class="tabs">
+    <button id="tab-mixer" class="on">Mixer</button>
+    <button id="tab-settings">Settings</button>
+  </div>
+</header>
+<main>
+  <div class="page on" id="mixpane"><div id="mixer"></div></div>
+  <div class="page" id="settings"><div class="grid" id="grid"></div></div>
+</main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ================= constants and helpers ================= */
+const NCH = 28, GAIN_0DB = 0x8000, GAIN_MAX = 0x10000, FIRST_ADAT = 12;
+const ROW_IN = 0, ROW_PLAY = 1, ROW_OUT = 2;
+const MUTE = 1, INVERT = 2;
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const gainToDb = g => g <= 0 ? -Infinity : 20 * Math.log10(g / GAIN_0DB);
+const dbToGain = db => db === -Infinity ? 0 : clamp(Math.round(GAIN_0DB * Math.pow(10, db / 20)), 0, GAIN_MAX);
+const posOfGain = g => g <= 0 ? 0 : Math.cbrt(g / GAIN_MAX);          /* fader law, as the window */
+const gainOfPos = p => Math.round(GAIN_MAX * Math.pow(clamp(p, 0, 1), 3));
+const dbText = g => { const d = gainToDb(g); if (d === -Infinity) return "−∞"; const v = Math.abs(d) < 0.05 ? 0 : d; return (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(1); };
+
+/* Labels: the port as on the back panel (ADAT1, ADAT2, SPDIF...), the
+   channel within it, and for digital ports the channel number on the
+   whole card (11..28) as a small third line */
+function kindOf(row, ch) {
+  if (ch >= FIRST_ADAT + 8) return "ADAT2";
+  if (ch >= FIRST_ADAT) return "ADAT1";
+  if (ch >= 10) return "SPDIF";
+  if (ch >= 8 && row !== ROW_IN) return "Phones";
+  return "Analog";
+}
+const numberOf = g => g.n === 2 ? `${g.first + 1}/${g.first + 2}` : `${g.first + 1}`;
+function localOf(g) {
+  const f = g.first;
+  if (f >= FIRST_ADAT) { const b = f >= FIRST_ADAT + 8 ? FIRST_ADAT + 8 : FIRST_ADAT; return g.n === 2 ? `${f - b + 1}/${f - b + 2}` : `${f - b + 1}`; }
+  if (f >= 10) return g.n === 2 ? "L/R" : f === 10 ? "L" : "R";
+  return numberOf(g);
+}
+const nameOf = (row, g) => `${kindOf(row, g.first)} ${localOf(g)}`;
+
+/* ================= state ================= */
+let S = null;                 /* {cfg, mix} from ember800d */
+let status = { connected: false };
+const view = Object.assign({ paired: [0, 1, 2].map(() => Array(14).fill(true)), sel: 8 },
+                           JSON.parse(localStorage.getItem("ember800.view") || "{}"));
+const saveView = () => localStorage.setItem("ember800.view", JSON.stringify(view));
+
+function groups(row) {
+  const out = [];
+  for (let ch = 0; ch < NCH;) {
+    const pair = ch % 2 === 0 && view.paired[row][ch >> 1];
+    out.push({ first: ch, n: pair ? 2 : 1 });
+    ch += pair ? 2 : 1;
+  }
+  return out;
+}
+function selectedOut() {
+  for (const g of groups(ROW_OUT)) if (view.sel >= g.first && view.sel < g.first + g.n) return g;
+  return groups(ROW_OUT)[0];
+}
+
+const mat = row => row === ROW_IN ? S.mix.input : S.mix.playback;
+const fmat = row => row === ROW_IN ? S.mix.input_flags : S.mix.playback_flags;
+function gain(row, s, d) { return row === ROW_OUT ? S.mix.output[s] : mat(row)[d][s]; }
+function flags(row, s, d) { return row === ROW_OUT ? S.mix.output_flags[s] : fmat(row)[d][s]; }
+
+/* outgoing changes, batched (a fader drag makes many) */
+let pendG = new Map(), pendF = new Map(), flushT = 0;
+function setGain(row, s, d, v) {
+  if (row === ROW_OUT) S.mix.output[s] = v; else mat(row)[d][s] = v;
+  pendG.set(`${row},${s},${d}`, v); schedFlush();
+}
+function setFlags(row, s, d, f) {
+  if (row === ROW_OUT) S.mix.output_flags[s] = f; else fmat(row)[d][s] = f;
+  pendF.set(`${row},${s},${d}`, f); schedFlush();
+}
+function schedFlush() { if (!flushT) flushT = setTimeout(flush, 30); }
+function flush() {
+  flushT = 0;
+  const pack = m => [...m].map(([k, v]) => k.split(",").map(Number).concat(v));
+  if (pendG.size) send({ t: "gains", l: pack(pendG) });
+  if (pendF.size) send({ t: "flags", l: pack(pendF) });
+  pendG.clear(); pendF.clear();
+}
+
+/* ================= mixing rules ================= */
+/* mono -> pair: linear pan (the law the flash uses) */
+function monoToPair(v, pan) { const k = (pan + 1) / 2; return [Math.round(v * (1 - k)), Math.round(v * k)]; }
+function pairFromMono(l, r) { const s = l + r; return [Math.min(s, GAIN_MAX), s > 0 ? 2 * r / s - 1 : 0]; }
+/* stereo source: balance, louder side carries the fader */
+function balanceToLR(v, b) { return [Math.round(v * (b > 0 ? 1 - b : 1)), Math.round(v * (b < 0 ? 1 + b : 1))]; }
+function lrToBalance(l, r) { const v = Math.max(l, r); if (!v) return [0, 0]; return [v, l >= r ? -(1 - r / l) : 1 - l / r]; }
+
+function sendValue(row, src, dst) {
+  const s0 = src.first, d0 = dst.first;
+  if (src.n === 1 && dst.n === 1) return [gain(row, s0, d0), 0];
+  if (src.n === 1) return pairFromMono(gain(row, s0, d0), gain(row, s0, d0 + 1));
+  if (dst.n === 2) return lrToBalance(gain(row, s0, d0), gain(row, s0 + 1, d0 + 1));
+  return lrToBalance(gain(row, s0, d0), gain(row, s0 + 1, d0));
+}
+function writeSend(row, src, dst, v, pan) {
+  const s0 = src.first, d0 = dst.first;
+  if (src.n === 1 && dst.n === 1) setGain(row, s0, d0, v);
+  else if (src.n === 1) { const [l, r] = monoToPair(v, pan); setGain(row, s0, d0, l); setGain(row, s0, d0 + 1, r); }
+  else if (dst.n === 2) {
+    const [l, r] = balanceToLR(v, pan);
+    setGain(row, s0, d0, l); setGain(row, s0 + 1, d0 + 1, r);
+    setGain(row, s0 + 1, d0, 0); setGain(row, s0, d0 + 1, 0);        /* no cross-feed in stereo */
+  } else { const [l, r] = balanceToLR(v, pan); setGain(row, s0, d0, l); setGain(row, s0 + 1, d0, r); }
+}
+function eachElem(src, dst, fn) { for (let s = 0; s < src.n; s++) for (let d = 0; d < dst.n; d++) fn(src.first + s, dst.first + d); }
+
+/* ================= widgets ================= */
+function makeFader(onChange) {
+  const f = el("div", "fader");
+  f.innerHTML = '<div class="track"></div><div class="fill"></div>';
+  for (const db of [6, 0, -6, -12, -24, -48]) { const t = el("div", "tick" + (db === 0 ? " zero" : "")); t.dataset.db = db; f.appendChild(t); }
+  const cap = el("div", "cap", "<b></b>"); f.appendChild(cap);
+  let g = 0, drag = null, lastTap = 0;
+  const geom = () => { const h = f.clientHeight; return { top: 11, bottom: h - 11, span: Math.max(1, h - 22) }; };
+  const layout = () => {
+    const { bottom, span } = geom();
+    const y = bottom - posOfGain(g) * span;
+    cap.style.top = y + "px";
+    f.querySelector(".fill").style.height = (bottom - y) + "px";
+    for (const t of f.querySelectorAll(".tick")) t.style.top = (bottom - posOfGain(dbToGain(+t.dataset.db)) * span) + "px";
+  };
+  const change = v => { v = clamp(v, 0, GAIN_MAX); if (v === g) return; g = v; layout(); onChange(g); };
+  f.addEventListener("pointerdown", e => {
+    e.preventDefault();                 /* no selection / native drag */
+    const now = Date.now();
+    if (now - lastTap < 300) { change(GAIN_0DB); lastTap = 0; return; }       /* double tap / click: 0 dB */
+    lastTap = now;
+    f.setPointerCapture(e.pointerId);
+    const { bottom, span } = geom(), r = f.getBoundingClientRect(), y = e.clientY - r.top;
+    const ky = bottom - posOfGain(g) * span;
+    if (Math.abs(y - ky) > 11) change(gainOfPos((bottom - y) / span));
+    drag = { y: e.clientY, pos: posOfGain(g) };
+  });
+  f.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const { span } = geom();
+    let dy = (drag.y - e.clientY) / span;
+    if (e.shiftKey) dy /= 8;
+    change(gainOfPos(drag.pos + dy));
+    if (e.shiftKey) drag = { y: e.clientY, pos: posOfGain(g) };
+  });
+  const end = () => { drag = null; };
+  f.addEventListener("pointerup", end); f.addEventListener("pointercancel", end);
+  f.addEventListener("lostpointercapture", end);
+  f.addEventListener("wheel", e => {
+    e.preventDefault();
+    const steps = e.deltaY < 0 ? 1 : -1;
+    /* 1 dB a notch; below -60 dB the next notch down is silence (the
+       smallest gains round to the same value, the wheel stuck there) */
+    const db = gainToDb(g);
+    if (db === -Infinity) { if (steps > 0) change(dbToGain(-60)); return; }
+    change(db + steps < -60 ? 0 : dbToGain(db + steps));
+  }, { passive: false });
+  new ResizeObserver(layout).observe(f);
+  return { el: f, set(v) { if (drag) return; g = v; layout(); }, get: () => g,
+           muted(m) { f.classList.toggle("muted", !!m); } };
+}
+
+function makePan(onChange) {
+  const p = el("div", "pan"), knob = el("i"); p.appendChild(knob);
+  let v = 0, drag = null, lastTap = 0;
+  const layout = () => { const w = p.clientWidth - 8; knob.style.left = (4 + (v + 1) / 2 * w) + "px"; };
+  const change = x => { x = clamp(x, -1, 1); if (Math.abs(x) < 0.02) x = 0; if (x === v) return; v = x; layout(); onChange(v); };
+  p.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastTap < 300) { change(0); lastTap = 0; return; }
+    lastTap = now;
+    p.setPointerCapture(e.pointerId); drag = { x: e.clientX, v };
+  });
+  p.addEventListener("pointermove", e => {
+    if (!drag) return;
+    let dx = 2 * (e.clientX - drag.x) / Math.max(1, p.clientWidth);
+    if (e.shiftKey) dx /= 8;
+    change(drag.v + dx);
+  });
+  const end = () => { drag = null; };
+  p.addEventListener("pointerup", end); p.addEventListener("pointercancel", end);
+  p.addEventListener("lostpointercapture", end);
+  p.addEventListener("wheel", e => { e.preventDefault(); change(v + (e.deltaY < 0 ? 0.05 : -0.05)); }, { passive: false });
+  new ResizeObserver(layout).observe(p);
+  return { el: p, set(x) { if (drag) return; v = x; layout(); }, get: () => v, enable(on) { p.classList.toggle("off", !on); } };
+}
+
+/* level meter: one or two bars, -60..0 dBFS, falls back smoothly */
+const meters = [];
+function makeMeter(n) {
+  const m = el("div", "meter"), ch = [];
+  for (let i = 0; i < n; i++) {
+    const bar = el("div"), lv = el("div", "lv"), pk = el("div", "pk"), clip = el("div", "clip");
+    bar.append(lv, pk, clip); m.appendChild(bar);
+    ch.push({ lv, pk, clip, level: -120, peak: -120, hold: 0, clipT: 0, src: -1200 });
+  }
+  const o = { el: m, ch };
+  meters.push(o);
+  return o;
+}
+const frac = db => clamp((db + 60) / 60, 0, 1);
+let lastFrame = performance.now();
+function animateMeters(now) {
+  const dt = Math.min(200, now - lastFrame); lastFrame = now;
+  for (const m of meters) for (const c of m.ch) {
+    const db = c.src / 10;
+    c.level = Math.max(db, c.level - 24 * dt / 1000);
+    if (db >= c.peak) { c.peak = db; c.hold = 1500; }
+    else if ((c.hold -= dt) <= 0) c.peak = Math.max(c.level, c.peak - 24 * dt / 1000);
+    if (db > -0.1) c.clipT = 2000; else c.clipT = Math.max(0, c.clipT - dt);
+    /* colours stay at their place on the scale: cut the bar from the top */
+    c.lv.style.clipPath = `inset(${(1 - frac(c.level)) * 100}% 0 0 0)`;
+    const pf = frac(c.peak);
+    c.pk.style.display = pf > 0 ? "block" : "none";
+    c.pk.style.bottom = (pf * 100) + "%";
+    c.pk.style.background = c.peak > -0.5 ? "var(--err)" : "var(--fg)";
+    c.clip.style.display = c.clipT > 0 ? "block" : "none";
+  }
+  requestAnimationFrame(animateMeters);
+}
+requestAnimationFrame(animateMeters);
+
+function chip(text, title, cls = "") {
+  const b = el("button", "chip " + cls, text); b.title = title; return b;
+}
+
+/* ================= mixer view ================= */
+let strips = [];          /* {row, g, refresh(dst), feed(levels)} */
+let titles = [];
+
+function buildMixer() {
+  const root = $("#mixer");
+  root.innerHTML = ""; strips = []; titles = []; meters.length = 0;
+  const heads = ["Hardware inputs", "Software playback", "Hardware outputs"];
+  for (let row = 0; row < 3; row++) {
+    const panel = el("section", "row" + (row === ROW_OUT ? " outputs" : ""));
+    const h = el("h2"); titles[row] = el("span"); h.appendChild(titles[row]);
+    if (row === ROW_OUT) h.appendChild(el("small", "", "tap a name to edit its mix"));
+    panel.appendChild(h);
+    const box = el("div", "strips");
+    let prevKind = "";
+    for (const g of groups(row)) {
+      const kind = kindOf(row, g.first);
+      if (prevKind && kind !== prevKind) box.appendChild(el("div", "gap"));
+      prevKind = kind;
+      const s = row === ROW_OUT ? outStrip(g) : sendStrip(row, g);
+      strips.push(s); box.appendChild(s.el);
+    }
+    panel.appendChild(box);
+    root.appendChild(panel);
+    titles[row].dataset.base = heads[row];
+  }
+  refreshMixer();
+}
+
+function nameEl(row, g, clickable) {
+  const n = el(clickable ? "button" : "div", "name", `<small>${kindOf(row, g.first)}</small><b>${localOf(g)}</b><i>${g.first >= 10 ? numberOf(g) : "&nbsp;"}</i>`);
+  return n;
+}
+
+function sendStrip(row, src) {
+  const e = el("div", "strip" + (src.n === 2 ? " pair" : ""));
+  let dst = selectedOut();
+  const name = nameEl(row, src, false);
+  const pan = makePan(() => write());
+  const fader = makeFader(() => { write(); db.textContent = dbText(fader.get()); });
+  const meter = makeMeter(src.n);
+  const fm = el("div", "fm"); fm.append(fader.el, meter.el);
+  const db = el("div", "db");
+  const st = chip("St", "Link as stereo pair"), mute = chip("M", "Mute this send", "warn"), inv = chip("Ø", "Invert phase of this send", "warn");
+  st.classList.toggle("on", src.n === 2);
+  st.onclick = () => togglePair(row, src.first);
+  const setFlag = (flag, on) => {
+    eachElem(src, dst, (s, d) => { const f = flags(row, s, d); setFlags(row, s, d, on ? f | flag : f & ~flag); });
+    refresh(dst);
+  };
+  mute.onclick = () => setFlag(MUTE, !mute.classList.contains("on"));
+  inv.onclick = () => setFlag(INVERT, !inv.classList.contains("on"));
+  const btns = el("div", "btns"); btns.append(st, mute, inv);
+  e.append(name, pan.el, fm, db, btns);
+
+  function write() { writeSend(row, src, dst, fader.get(), pan.get()); }
+  function refresh(d) {
+    dst = d;
+    const [v, p] = sendValue(row, src, dst);
+    fader.set(v); pan.set(p);
+    pan.enable(!(src.n === 1 && dst.n === 1));
+    pan.el.title = src.n === 2 ? "Balance" : "Pan";
+    db.textContent = dbText(v);
+    const f = flags(row, src.first, dst.first);
+    mute.classList.toggle("on", !!(f & MUTE)); inv.classList.toggle("on", !!(f & INVERT));
+    fader.muted(f & MUTE);
+  }
+  function feed(lv) { const a = row === ROW_IN ? lv.i : lv.p; meter.ch.forEach((c, k) => c.src = a[src.first + k]); }
+  return { el: e, row, g: src, refresh, feed };
+}
+
+function outStrip(out) {
+  const e = el("div", "strip" + (out.n === 2 ? " pair" : ""));
+  const name = nameEl(ROW_OUT, out, true);
+  name.title = "Show what is sent to this output";
+  name.onclick = () => { view.sel = out.first; saveView(); refreshMixer(); };
+  const fader = makeFader(g => { for (let i = 0; i < out.n; i++) setGain(ROW_OUT, out.first + i, 0, g); db.textContent = dbText(g); });
+  const meter = makeMeter(out.n);
+  const fm = el("div", "fm"); fm.append(fader.el, meter.el);
+  const db = el("div", "db");
+  const st = chip("St", "Link as stereo pair"), mute = chip("M", "Mute output", "warn");
+  st.classList.toggle("on", out.n === 2);
+  st.onclick = () => togglePair(ROW_OUT, out.first);
+  mute.onclick = () => {
+    const on = !mute.classList.contains("on");
+    for (let i = 0; i < out.n; i++) setFlags(ROW_OUT, out.first + i, 0, on ? MUTE : 0);
+    refresh(selectedOut());
+  };
+  const btns = el("div", "btns"); btns.append(st, mute);
+  e.append(name, fm, db, btns);
+  function refresh(sel) {
+    const g = gain(ROW_OUT, out.first, 0);
+    fader.set(g); db.textContent = dbText(g);
+    const m = !!(flags(ROW_OUT, out.first, 0) & MUTE);
+    mute.classList.toggle("on", m); fader.muted(m);
+    const isSel = sel.first === out.first;
+    name.classList.toggle("on", isSel); e.classList.toggle("sel", isSel);
+  }
+  function feed(lv) { meter.ch.forEach((c, k) => c.src = lv.o[out.first + k]); }
+  return { el: e, row: ROW_OUT, g: out, refresh, feed };
+}
+
+function refreshMixer() {
+  if (!S) return;
+  const dst = selectedOut();
+  for (const s of strips) s.refresh(dst);
+  const dn = nameOf(ROW_OUT, dst);
+  titles[ROW_IN].textContent = `${titles[ROW_IN].dataset.base}  →  ${dn}`;
+  titles[ROW_PLAY].textContent = `${titles[ROW_PLAY].dataset.base}  →  ${dn}`;
+  titles[ROW_OUT].textContent = titles[ROW_OUT].dataset.base;
+}
+
+function togglePair(row, ch) {
+  const p = ch >> 1;
+  view.paired[row][p] = !view.paired[row][p];
+  if (view.paired[row][p] && row === ROW_OUT) {           /* both sides follow the left fader */
+    setGain(ROW_OUT, 2 * p + 1, 0, gain(ROW_OUT, 2 * p, 0));
+    setFlags(ROW_OUT, 2 * p + 1, 0, flags(ROW_OUT, 2 * p, 0));
+  }
+  saveView(); buildMixer();
+}
+
+/* ================= settings ================= */
+const refreshers = [];
+function card(title, cls = "") {
+  const c = el("div", "card " + cls); c.appendChild(el("h3", "", title));
+  const b = el("div", "box"); c.appendChild(b); $("#grid").appendChild(c); return b;
+}
+function sendCfg(part) { Object.assign(S.cfg, part); send({ t: "cfg", cfg: part }); }
+function check(box, label, get, set) {     /* on/off toggle; neighbours share a row */
+  let row = box.lastElementChild;
+  if (!row || !row.classList.contains("togs")) { row = el("div", "togs"); box.appendChild(row); }
+  const x = el("button", "", label);
+  x.onclick = () => { set(!get()); refreshSettings(); };
+  row.appendChild(x);
+  refreshers.push(() => x.classList.toggle("on", !!get()));
+  return x;
+}
+function radios(box, name, items, key) {      /* items: [label, value]; one of them */
+  const g = el("div", "seg"); box.appendChild(g);
+  for (const [label, value] of items) {
+    const x = el("button", "", label);
+    x.onclick = () => { sendCfg({ [key]: value }); refreshSettings(); };
+    g.appendChild(x);
+    refreshers.push(() => x.classList.toggle("on", S.cfg[key] === value));
+  }
+  return g;
+}
+function statusLine(box, k) {
+  const l = el("div", "line"); const v = el("span", "", "-");
+  l.append(el("span", "k", k), v); box.appendChild(l); return v;
+}
+let st = {};
+
+function buildSettings() {
+  $("#grid").innerHTML = ""; refreshers.length = 0;
+  /* The four switches stay folded away behind one button, so a stray tap
+     can't switch 48 V; unfolded they act at once. They fold again after
+     20 s untouched. */
+  let b = card("Phantom 48V");
+  const tg = el("button", "btn phtoggle"); b.appendChild(tg);
+  const ph = el("div", "seg warn"); ph.hidden = true; b.appendChild(ph);
+  let foldT = 0;
+  const unfold = on => {
+    ph.hidden = !on; clearTimeout(foldT);
+    if (on) foldT = setTimeout(() => unfold(false), 20000);
+    refreshSettings();
+  };
+  tg.onclick = () => unfold(ph.hidden);
+  refreshers.push(() => {
+    const on = S.cfg.phantom.map((v, i) => v ? ["7", "8", "9", "10"][i] : "").filter(Boolean);
+    tg.classList.toggle("live", on.length > 0);
+    tg.textContent = !ph.hidden ? "Done ▴" : on.length ? `On: Mic ${on.join(", ")} - click to change` : "All off - click to change";
+  });
+  ["7", "8", "9", "10"].forEach((n, i) => {
+    const x = el("button", "", "Mic " + n);
+    x.onclick = () => { const p = S.cfg.phantom.slice(); p[i] = p[i] ? 0 : 1; sendCfg({ phantom: p }); unfold(true); };
+    ph.appendChild(x);
+    refreshers.push(() => x.classList.toggle("on", !!S.cfg.phantom[i]));
+  });
+
+  radios(card("Level in"), "lin", [["Lo gain", 0], ["+4 dBu", 2], ["−10 dBV", 1]], "input_level");
+
+  b = card("Inputs");
+  ["1", "7", "8"].forEach((n, i) => {
+    const l = el("div", "line"), s = el("select");
+    for (const [t, v] of [["Front", 2], ["Rear", 1], ["Front+Rear", 3]]) { const o = el("option", "", t); o.value = v; s.appendChild(o); }
+    s.onchange = () => { const p = S.cfg.plug.slice(); p[i] = +s.value; sendCfg({ plug: p }); };
+    refreshers.push(() => { s.value = S.cfg.plug[i]; });
+    l.append(el("span", "", n), s); b.appendChild(l);
+  });
+
+  b = card("Instrument options");
+  check(b, "Drive", () => S.cfg.instr_drive, on => sendCfg({ instr_drive: on ? 1 : 0 }));
+  check(b, "Limiter", () => S.cfg.instr_limiter, on => sendCfg({ instr_limiter: on ? 1 : 0 }))
+    .title = "The limiter can only be switched off when input 1 uses the front jack only";
+  check(b, "Speaker emulation", () => S.cfg.instr_filter, on => sendCfg({ instr_filter: on ? 1 : 0 }));
+
+  radios(card("Level out"), "lout", [["Hi gain", 2], ["+4 dBu", 1], ["−10 dBV", 0]], "output_level");
+  b = card("Clock");
+  radios(b, "clk", [["Autosync", 1], ["Master", 0]], "clock_mode");
+  b.appendChild(el("div", "sub", "Preferred sync reference"));
+  radios(b, "ref", [["Word", 3], ["ADAT1", 0], ["ADAT2", 1], ["SPDIF", 2], ["TCO", 4]], "sync_ref");
+  {
+    /* sample rate of the unit's clock: shows what the device reports, so
+       whoever set it (the audio driver, flash, us) */
+    const l = el("div", "line"), s = el("select");
+    for (const hz of [32000, 44100, 48000, 64000, 88200, 96000, 128000, 176400, 192000]) {
+      const o = el("option", "", (hz / 1000) + " kHz"); o.value = hz; s.appendChild(o);
+    }
+    const unknown = el("option", "", "-"); unknown.value = ""; unknown.hidden = true; s.appendChild(unknown);
+    s.onchange = () => {
+      const hz = +s.value;
+      if (confirm(`Set the sample rate to ${hz / 1000} kHz?\nIf audio is streaming through ALSA at another rate, that stream stops working until it is restarted.\nSave control stores the rate in flash.`))
+        send({ t: "rate", hz });
+      s.blur(); st.showRate();
+    };
+    st.showRate = () => { s.value = status.connected && status.clock_rate ? status.clock_rate : ""; };
+    l.append(el("span", "k", "Sample rate"), s); b.appendChild(l);
+  }
+
+
+  b = card("SPDIF in");
+  const si = el("div", "seg"); b.appendChild(si);
+  for (const [label, opt] of [["Coax", 0], ["ADAT2 optical", 1]]) {
+    const x = el("button", "", label);
+    x.onclick = () => { sendCfg({ spdif_in_optical: opt }); refreshSettings(); };
+    si.appendChild(x);
+    refreshers.push(() => x.classList.toggle("on", !!S.cfg.spdif_in_optical === !!opt));
+  }
+  b = card("SPDIF out");
+  for (const [label, key] of [["ADAT2 optical", "spdif_out_optical"], ["Emphasis", "spdif_out_emphasis"],
+                              ["Professional", "spdif_out_pro"], ["Non-audio", "spdif_out_nonaudio"]])
+    check(b, label, () => S.cfg[key], on => sendCfg({ [key]: on ? 1 : 0 }));
+  b = card("Word clock");
+  check(b, "Single speed", () => S.cfg.word_clock_single_speed, on => sendCfg({ word_clock_single_speed: on ? 1 : 0 }));
+  b = card("Status");
+  st.mode = statusLine(b, "Clock"); st.rate = statusLine(b, "Rate");
+  st.asrc = statusLine(b, "Autosync"); st.arate = statusLine(b, "Its rate");
+  st.srate = statusLine(b, "SPDIF in");
+  b.appendChild(el("div", "sub", "Inputs"));
+  st.sync = {}; [["Word", "wclk"], ["ADAT1", "adat1"], ["ADAT2", "adat2"], ["SPDIF", "spdif"], ["TCO", "tco"]]
+    .forEach(([n, k]) => st.sync[k] = statusLine(b, n));
+
+  /* Settings and mixer together, as TotalMix stores them. Click twice
+     (within 3 s) instead of a dialog: a stray click does nothing. */
+  b = card("Device flash", "wide");
+  const fc = el("div", "cols"); b.appendChild(fc);
+  const fbtn = (t, again, op) => {
+    const x = el("button", "btn", t); let armT = 0;
+    const disarm = () => { clearTimeout(armT); armT = 0; x.textContent = t; x.classList.remove("armed"); };
+    x.onclick = () => {
+      if (!armT) { x.textContent = again; x.classList.add("armed"); armT = setTimeout(disarm, 3000); return; }
+      disarm(); send({ t: "flash", op });
+    };
+    fc.appendChild(x);
+  };
+  fbtn("Save to device", "Click again to save", "save");
+  fbtn("Restore from device", "Click again to restore", "load");
+  b.appendChild(el("div", "sub", "The Fireface loads the saved state at power-up. Mute and phase invert are not stored."));
+
+  refreshSettings();
+}
+function refreshSettings() { if (S) refreshers.forEach(f => f()); }
+
+const SYNC = ["No lock", "Lock", "Sync"], REFS = ["ADAT1", "ADAT2", "SPDIF", "Word clock", "TCO"];
+const khz = hz => hz ? (hz / 1000).toFixed(1) + " kHz" : "-";
+/* SR0 measures the rate in 250 Hz steps (44.1k reads 44.0k): prefer the exact values */
+const curRate = () => status.master ? (status.clock_rate || status.rate) : (status.autosync_rate || status.rate);
+function showStatus() {
+  $("#dot").classList.toggle("on", !!status.connected && wsOpen);
+  let sub;
+  if (busyBy) sub = `Control is held by ${busyBy} — waiting`;
+  else if (!wsOpen) sub = "No connection to ember800d";
+  else if (!status.connected) sub = status.error || "Device not connected";
+  else sub = `${khz(curRate())} · ${status.master ? "clock master" : "autosync"}`;
+  $("#sub").textContent = sub;
+  if (!st.sync) return;
+  const c = status.connected && status.sync;
+  for (const k in st.sync) st.sync[k].textContent = c ? SYNC[status.sync[k]] || "-" : "-";
+  st.asrc.textContent = c ? (status.autosync_src >= 0 ? REFS[status.autosync_src] : "None") : "-";
+  st.arate.textContent = c ? khz(status.autosync_rate) : "-";
+  st.srate.textContent = c ? khz(status.spdif_rate) : "-";
+  st.mode.textContent = c ? (status.master ? "Master" : "Autosync") : "-";
+  st.rate.textContent = c ? khz(curRate()) : "-";
+  if (document.activeElement?.tagName !== "SELECT") st.showRate();
+}
+
+let toastT = 0;
+function toast(t) { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => e.style.display = "none", 3000); }
+
+/* ================= connection ================= */
+let busyBy = "";               /* address of the client that has control, while we wait */
+let ws = null, wsOpen = false, retry = 1000, redraw = 0;
+function send(o) { if (wsOpen) ws.send(JSON.stringify(o)); }
+function laterRefresh() { if (!redraw) redraw = requestAnimationFrame(() => { redraw = 0; refreshMixer(); refreshSettings(); }); }
+
+function connect() {
+  const tok = new URLSearchParams(location.search).get("token");
+  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws${tok ? "?token=" + encodeURIComponent(tok) : ""}`;
+  ws = new WebSocket(url);
+  ws.onopen = () => { wsOpen = true; retry = 1000; showStatus(); };
+  /* another client has control: ask again every few seconds */
+  ws.onclose = () => { wsOpen = false; showStatus(); setTimeout(connect, busyBy ? 3000 : retry); retry = Math.min(retry * 2, 10000); };
+  ws.onmessage = ev => onMsg(JSON.parse(ev.data));
+}
+
+function onMsg(m) {
+    switch (m.t) {
+    case "busy": busyBy = m.by; showStatus(); break;
+    case "state": {
+      busyBy = "";
+      const first = !S;
+      S = { cfg: m.cfg, mix: m.mix };
+      if (first) { buildMixer(); buildSettings(); } else laterRefresh();
+      break;
+    }
+    case "cfg": if (S) { S.cfg = m.cfg; laterRefresh(); } break;
+    case "gains": if (S) { for (const [k, s, d, v] of m.l) if (k === ROW_OUT) S.mix.output[s] = v; else mat(k)[d][s] = v; laterRefresh(); } break;
+    case "flags": if (S) { for (const [k, s, d, v] of m.l) if (k === ROW_OUT) S.mix.output_flags[s] = v; else fmat(k)[d][s] = v; laterRefresh(); } break;
+    case "status": status = m; showStatus(); break;
+    case "m": for (const s of strips) s.feed(m); break;
+    case "msg": toast(m.text); break;
+    }
+}
+
+/* Never start the browser's own drag-and-drop (it drew a ghost of the strip) */
+document.addEventListener("dragstart", e => e.preventDefault());
+
+/* tabs */
+const wide = matchMedia("(min-width: 900px)");
+function tab(name) {
+  for (const [t, page] of [["mixer", "mixpane"], ["settings", "settings"]]) {
+    $("#tab-" + t).classList.toggle("on", t === name);
+    $("#" + page).classList.toggle("on", t === name);
+  }
+  location.hash = name === "mixer" ? "" : name;
+}
+/* wide: the Settings button shows/hides the side column; narrow: tabs */
+function sideShown(on) {
+  document.body.classList.toggle("nosettings", !on);
+  $("#tab-settings").classList.toggle("on", on);
+  localStorage.setItem("ember800.side", on ? "1" : "0");
+}
+function layout() {
+  if (wide.matches) {
+    $("#mixpane").classList.add("on"); $("#settings").classList.remove("on");
+    sideShown(localStorage.getItem("ember800.side") !== "0");
+  } else tab(location.hash === "#settings" ? "settings" : "mixer");
+}
+$("#tab-mixer").onclick = () => tab("mixer");
+$("#tab-settings").onclick = () => wide.matches ? sideShown(document.body.classList.contains("nosettings")) : tab("settings");
+wide.addEventListener("change", layout);
+layout();
+
+connect();
+</script>
+</body>
+</html>
