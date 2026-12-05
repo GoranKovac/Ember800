@@ -223,6 +223,8 @@ static bool dev_ok(int r)
     return true;
 }
 
+static int open_err;         /* last ff800_open result, for the hint below */
+
 static void try_connect(void)
 {
     /* ff800_open resets cfg/mix to defaults: keep ours */
@@ -233,6 +235,7 @@ static void try_connect(void)
     int r = ff800_open(&dev, dev_path);
     dev.cfg = cfg;
     dev.mix = mix;
+    open_err = r;
     if (r < 0) {
         ff800_close(&dev);
         snprintf(last_error, sizeof last_error, "Fireface 800 not available: %s", fw_strerror(r));
@@ -668,6 +671,9 @@ int main(int argc, char **argv)
 
     try_connect();
     if (!connected) { logf_("%s; waiting for it", last_error); t_reconnect = now_ms() + RECONNECT_MS; }
+    if (!connected && open_err == -EACCES)
+        logf_("no access to /dev/fw*: is this user in the audio group (log out and in after adding)?\n"
+              "  If it is, switch the Fireface off and on: the device node is recreated with the right permissions");
 
     while (!quit) {
         const long long now = now_ms();
