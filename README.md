@@ -53,6 +53,9 @@ project and of Takashi Sakamoto, who maintains the Linux FireWire stack
 and the `snd-fireface` driver. No code was copied from them, and none of
 their software is needed to run Ember800.
 
+Loopback (the LB button on outputs) was found and contributed by Sexan
+from the REAPER forum, who also asked for the tray icon and tested it.
+
 Tested with a Fireface 800, firmware 0x24d.
 
 ## License

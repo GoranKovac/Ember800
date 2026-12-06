@@ -26,6 +26,7 @@ the Linux `snd-fireface` driver, then checked on a real unit (firmware
 | Status SR0, SR1 | `0x801c0000`, `0x801c0004` | R |
 | Firmware revision | `0x200000100` | R |
 | Matrix mixer (RAM) | `0x80080000` | W |
+| Output loopback switches (28 quadlets) | `0x801c0080` | W |
 | Flash: settings | `0x3000f0000` | R (W after erase) |
 | Flash: mixer volume / pan / out | `0x3000e2000` / `0x3000e2800` / `0x3000e3000` | R |
 | Flash: mixer shadow copy (0x2000 bytes) | `0x3000e0000` | W |
@@ -60,6 +61,28 @@ output_gain(ch)   = 0x80080000 + 0x1f80 + 4*ch
 The hardware has no mute or solo: mute is done by writing 0.
 
 FFADO defaults: input→* = 0, playback N→N = 0x8000, output = 0x8000.
+
+## Loopback
+
+TotalMix's per-output loopback (Fireface 800 manual, "Recording a
+Subgroup (Loopback)"; Ctrl-click on an output label, which turns red): the
+output's signal goes to the computer as record data in place of the
+hardware input with the same index; that input still reaches the mixer.
+FFADO names the register `RME_FF_OUTPUT_REC_MASK` (`0x801c0080`): 28
+quadlets, one per output channel, `1` = loopback, `0` = normal, written as
+one block. FFADO only ever writes all zeros at start-up; snd-fireface
+doesn't touch it. Not stored in the flash, as far as is known: the
+application re-sends it (ember800d writes the whole block whenever it
+applies the mixer).
+
+Checked on the unit (firmware 0x24d, 48 kHz): with only output 0's quadlet
+set to 1, a −40 dBFS tone played to output 0 came back on capture channel
+0 at the same level, while capture channels 1–3 stayed at the noise floor
+(−112 dBFS); clearing it brought capture 0 back to the input.
+Confirmed on a second unit (firmware 0x24d, 48 kHz): a −40 dBFS tone to
+ADAT1 output 1 (channel 13) came back on capture channel 13 at −40.5 dBFS
+with its loopback set, digital silence with it cleared; no other channel
+changed.
 
 ## CR0..CR2 (FF800)
 

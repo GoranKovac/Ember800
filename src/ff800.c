@@ -17,6 +17,7 @@
 #define FF800_REVISION_REG      0x200000100ULL
 #define FF_STATUS_REG0          0x801c0000ULL
 #define FF_MIXER_RAM            0x80080000ULL
+#define FF_OUTPUT_REC_MASK      0x801c0080ULL      /* 28 quadlets, 1 = loopback */
 #define FF800_MIXER_ROW         0x80               /* bytes per source row */
 #define FF800_MIXER_OUTPUT_OFS  0x1f80
 
@@ -364,6 +365,16 @@ static int write_elem(struct ff800 *d, int kind, int src, int dst)
     return fw_write1(&d->fw, mixer_addr(kind, src, dst), (uint32_t)hw_value(*g, *f));
 }
 
+/* Loopback switches: one quadlet per output channel, always written as a
+ * whole block (as FFADO does). */
+static int write_loopback(struct ff800 *d)
+{
+    uint32_t q[FF800_NCH];
+    for (int ch = 0; ch < FF800_NCH; ch++)
+        q[ch] = (d->mix.output_flags[ch] & FF800_MF_LOOPBACK) != 0;
+    return fw_write(&d->fw, FF_OUTPUT_REC_MASK, q, FF800_NCH);
+}
+
 int ff800_set_gain(struct ff800 *d, int kind, int src, int dst, int32_t gain)
 {
     int32_t *g;
@@ -384,15 +395,25 @@ int ff800_set_flags(struct ff800 *d, int kind, int src, int dst, uint8_t flags)
     if (!valid_elem(kind, src, dst))
         return -EINVAL;
     if (kind == FF800_MIX_OUTPUT)
-        flags &= FF800_MF_MUTE;
+        flags &= FF800_MF_MUTE | FF800_MF_LOOPBACK;
+    else
+        flags &= FF800_MF_MUTE | FF800_MF_INVERT;
     elem_ptrs(&d->mix, kind, src, dst, &g, &f);
+    uint8_t changed = *f ^ flags;
     *f = flags;
-    return write_elem(d, kind, src, dst);
+    int r = 0;
+    if (changed & FF800_MF_LOOPBACK)
+        r = write_loopback(d);
+    if (r == 0 && changed != FF800_MF_LOOPBACK)
+        r = write_elem(d, kind, src, dst);
+    return r;
 }
 
 int ff800_apply_mixer(struct ff800 *d)
 {
     int r;
+    if ((r = write_loopback(d)) < 0)
+        return r;
     for (int dst = 0; dst < FF800_NCH; dst++)
         for (int src = 0; src < FF800_NCH; src++) {
             if ((r = write_elem(d, FF800_MIX_INPUT, src, dst)) < 0)

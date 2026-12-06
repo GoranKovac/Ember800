@@ -300,7 +300,7 @@ static void msg_elems(struct net_client *from, const struct json *j, int list, b
             if (v < 0 || v > FF800_GAIN_MAX) continue;
             set_gain((int)kind, (int)s, (int)d, (int32_t)v);
         } else {
-            if (v < 0 || v > 3) continue;
+            if (v < 0 || v > (FF800_MF_MUTE | FF800_MF_INVERT | FF800_MF_LOOPBACK)) continue;
             set_flags((int)kind, (int)s, (int)d, (uint8_t)v);
         }
     }

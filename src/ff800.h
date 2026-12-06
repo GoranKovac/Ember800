@@ -67,6 +67,10 @@ enum ff800_mix_kind { FF800_MIX_INPUT = 0, FF800_MIX_PLAYBACK = 1, FF800_MIX_OUT
 
 #define FF800_MF_MUTE    0x01
 #define FF800_MF_INVERT  0x02      /* inputs/playback only */
+/* Outputs only: the unit sends this output's signal to the computer as
+ * record data in place of the hardware input of the same channel (TotalMix
+ * "Loopback"). The input still reaches the mixer. */
+#define FF800_MF_LOOPBACK 0x04
 
 struct ff800_mixer {
     int32_t input[FF800_NCH][FF800_NCH];       /* [dst][src], 0..FF800_GAIN_MAX */
@@ -150,7 +154,8 @@ int ff800_flash_read_mixer(struct ff800 *d, struct ff800_mixer *m);
 int ff800_flash_read_raw_settings(struct ff800 *d, uint32_t *buf /* 59 quads */);
 #define FF800_FLASH_SETTINGS_QUADS 59
 /* Writing: the unit loads these at power-up. Verified on hardware
- * (2026-12-05: write, read back, restore). Mute/invert are not stored.
+ * (2026-12-05: write, read back, restore). Mute/invert/loopback are not
+ * stored.
  * Each write reads the flash back: FF800_E_VERIFY if it differs. */
 int ff800_flash_write_config(struct ff800 *d, const struct ff800_config *c);
 int ff800_flash_write_mixer(struct ff800 *d, const struct ff800_mixer *m);

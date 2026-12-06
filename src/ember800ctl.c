@@ -45,7 +45,8 @@ static const char *usage_text =
 "  out <ch> <dB|off>               output fader\n"
 "  mute in|play <src> <dst> on|off\n"
 "  mute out <ch> on|off\n"
-"  invert in|play <src> <dst> on|off\n";
+"  invert in|play <src> <dst> on|off\n"
+"  loopback <ch> on|off            record output <ch> instead of input <ch>\n";
 
 static struct ff800 dev;
 static const char *dev_path;
@@ -201,6 +202,8 @@ static void print_routes(const struct ff800_mixer *m)
     for (int dst = 0; dst < FF800_NCH; dst++) {
         printf("%-8s %6s%s ", ff800_output_name(dst), db_str(m->output[dst], b, sizeof(b)),
                m->output_flags[dst] & FF800_MF_MUTE ? "M" : " ");
+        if (m->output_flags[dst] & FF800_MF_LOOPBACK)
+            printf(" [loopback]");
         int any = 0;
         for (int src = 0; src < FF800_NCH; src++) {
             uint8_t f = m->input_flags[dst][src];
@@ -440,7 +443,7 @@ static void cmd_flag(uint8_t flag, int argc, char **argv)
     bool on;
     if (argc < 1)
         usage();
-    kind = parse_kind(argv[0], flag == FF800_MF_MUTE);
+    kind = parse_kind(argv[0], flag != FF800_MF_INVERT);
     if (kind == FF800_MIX_OUTPUT) {
         if (argc < 3)
             usage();
@@ -511,6 +514,11 @@ int main(int argc, char **argv)
         cmd_flag(FF800_MF_MUTE, rest, args);
     else if (!strcmp(cmd, "invert"))
         cmd_flag(FF800_MF_INVERT, rest, args);
+    else if (!strcmp(cmd, "loopback")) {
+        /* cmd_flag wants "out <ch> on|off" */
+        char *a[3] = { "out", rest > 0 ? args[0] : NULL, rest > 1 ? args[1] : NULL };
+        cmd_flag(FF800_MF_LOOPBACK, rest >= 2 ? 3 : 0, a);
+    }
     else if (!cmd_setting(cmd, rest, args))
         usage();
 

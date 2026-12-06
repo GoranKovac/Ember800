@@ -49,8 +49,12 @@ Good to know
   - Without a login the service reaches the Fireface only if you are in
     the audio group: sudo usermod -aG audio $USER
   - "Save to device" stores settings and mixer in the Fireface; it loads
-    them at power-up, without a computer. Mute and phase invert are not
-    stored (the unit has no place for them).
+    them at power-up, without a computer. Mute, phase invert and loopback
+    are not stored (the unit has no place for them); the service keeps
+    them and sends them again.
+  - Loopback (LB on an output, as in TotalMix): the computer records that
+    output instead of the input with the same number, which still reaches
+    the mixer. The output's name turns red, the input gets a red frame.
   - The service finds the unit again after it is switched off and on,
     and applies the last state (the Host LED goes out).
   - The page is plain http. In network mode keep it to your own network;
