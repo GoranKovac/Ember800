@@ -73,16 +73,14 @@ button.name:hover { background: var(--btn); }
 
 .fm { flex: 1; display: flex; gap: 3px; min-height: 90px; width: 100%; justify-content: center; }
 .fader { width: 28px; position: relative; touch-action: none; cursor: ns-resize; }
-.fader .track { position: absolute; left: 12px; width: 4px; top: 11px; bottom: 11px; border-radius: 2px; background: var(--track); }
-.fader .fill { position: absolute; left: 12px; width: 4px; bottom: 11px; border-radius: 2px; background: var(--accent); }
+.fader .track { position: absolute; left: 12px; width: 4px; top: 12px; bottom: 12px; border-radius: 2px; background: var(--track); }
+.fader .fill { position: absolute; left: 12px; width: 4px; bottom: 12px; border-radius: 2px; background: var(--accent); }
 .fader.muted .fill { background: var(--dim); opacity: .5; }
 .fader .tick { position: absolute; left: 2px; width: 4px; height: 1px; background: var(--dim); opacity: .6; }
 .fader .tick.zero { width: 8px; left: 0; background: var(--fg); opacity: .9; }
-.fader .cap { position: absolute; left: 1px; width: 26px; height: 22px; margin-top: -11px; border-radius: 4px;
+.fader .cap { position: absolute; left: 8px; width: 12px; height: 24px; margin-top: -12px; border-radius: 3px;
   background: #f6f5f4; box-shadow: 0 1px 2px #0009; }
-.fader .cap::before, .fader .cap::after { content: ""; position: absolute; left: 7px; right: 7px; height: 1px; background: #3038; }
-.fader .cap::before { top: 6px; } .fader .cap::after { bottom: 6px; }
-.fader .cap b { position: absolute; left: 5px; right: 5px; top: 10px; height: 1px; background: #303030; }
+.fader .cap b { position: absolute; left: 2px; right: 2px; top: 11px; height: 2px; background: #303030; }
 
 .meter { display: flex; gap: 2px; padding: 11px 0; }
 .meter div { width: 5px; position: relative; background: rgba(74,74,82,.6); border-radius: 1px; overflow: hidden; }
@@ -270,7 +268,7 @@ function makeFader(onChange) {
   for (const db of [6, 0, -6, -12, -24, -48]) { const t = el("div", "tick" + (db === 0 ? " zero" : "")); t.dataset.db = db; f.appendChild(t); }
   const cap = el("div", "cap", "<b></b>"); f.appendChild(cap);
   let g = 0, drag = null, lastTap = 0;
-  const geom = () => { const h = f.clientHeight; return { top: 11, bottom: h - 11, span: Math.max(1, h - 22) }; };
+  const geom = () => { const h = f.clientHeight; return { top: 12, bottom: h - 12, span: Math.max(1, h - 24) }; };
   const layout = () => {
     const { bottom, span } = geom();
     const y = bottom - posOfGain(g) * span;
@@ -287,7 +285,7 @@ function makeFader(onChange) {
     f.setPointerCapture(e.pointerId);
     const { bottom, span } = geom(), r = f.getBoundingClientRect(), y = e.clientY - r.top;
     const ky = bottom - posOfGain(g) * span;
-    if (Math.abs(y - ky) > 11) change(gainOfPos((bottom - y) / span));
+    if (Math.abs(y - ky) > 12) change(gainOfPos((bottom - y) / span));
     drag = { y: e.clientY, pos: posOfGain(g) };
   });
   f.addEventListener("pointermove", e => {
