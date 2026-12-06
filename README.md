@@ -6,7 +6,7 @@ with level meters and the device settings, served by a small service
 on the network. Audio keeps going through the kernel driver
 `snd-fireface`; Ember800 only controls the unit over FireWire, without FFADO.
 
-![Ember800: the mixer and the settings](docs/screenshot-1.1.1.png)
+![Ember800: the mixer and the settings](docs/screenshot-1.2.0.png)
 
 Plain C (C11), no dependencies beyond libc and libm. The web page is a
 single HTML file built into the service.
