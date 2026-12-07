@@ -93,11 +93,14 @@ struct ff800_status {
     uint32_t raw[2];
 };
 
+struct ff800_monitor;
+
 struct ff800 {
     fw_node fw;
     char path[64];
     struct ff800_config cfg;
     struct ff800_mixer mix;
+    const struct ff800_monitor *mon;   /* Control Room applied on top of mix; NULL: none */
 };
 
 /* --- device -------------------------------------------------------------- */
@@ -136,6 +139,7 @@ int ff800_apply_mixer(struct ff800 *d);
  * FF800_MIX_OUTPUT, src is the output channel and dst is ignored. */
 int ff800_set_gain(struct ff800 *d, int kind, int src, int dst, int32_t gain);
 int ff800_set_flags(struct ff800 *d, int kind, int src, int dst, uint8_t flags);
+int ff800_apply_output(struct ff800 *d, int ch);   /* rewrite everything feeding output ch */
 
 /* --- defaults / encoding ------------------------------------------------- */
 void ff800_config_default(struct ff800_config *c);
@@ -176,12 +180,14 @@ enum ff800_cr_role {
 struct ff800_monitor {
     int out[FF800_CR_NROLES];
     int cue_to;                    /* FF800_CR_MAIN or FF800_CR_PHONES1..4 */
+    bool speaker_b;                /* Main mix on Main B, Main silent */
 };
 
 void ff800_monitor_default(struct ff800_monitor *mon);
 /* -EINVAL for a bad role, a bad pair or a pair another role has */
 int  ff800_monitor_assign(struct ff800_monitor *mon, int role, int out);
 int  ff800_monitor_cue_to(struct ff800_monitor *mon, int role);
+int  ff800_monitor_speaker_b(struct ff800_monitor *mon, bool on);   /* -EINVAL without Main and Main B */
 
 /* --- state file ---------------------------------------------------------- */
 /* Default path: $XDG_CONFIG_HOME/ember800/state (or ~/.config/ember800/state). */
