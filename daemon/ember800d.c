@@ -143,7 +143,8 @@ static void put_mon(struct sbuf *b)
 {
     sb_add(b, "{\"out\":[");
     for (int i = 0; i < FF800_CR_NROLES; i++) sb_addf(b, i ? ",%d" : "%d", mon.out[i]);
-    sb_addf(b, "],\"cue_to\":%d,\"speaker_b\":%s}", mon.cue_to, mon.speaker_b ? "true" : "false");
+    sb_addf(b, "],\"cue_to\":%d,\"speaker_b\":%s,\"cue\":%d,\"cue_n\":%d}",
+            mon.cue_to, mon.speaker_b ? "true" : "false", mon.cue, mon.cue_n);
 }
 
 static void put_state(struct sbuf *b)
@@ -356,7 +357,7 @@ static void msg_cfg(const struct json *j, int obj)
 static void msg_assign(const struct json *j)
 {
     const int role = json_get(j, 0, "role"), out = json_get(j, 0, "out"), cue = json_get(j, 0, "cue_to");
-    const int spk_b = json_get(j, 0, "speaker_b");
+    const int spk_b = json_get(j, 0, "speaker_b"), cue_out = json_get(j, 0, "cue");
     const struct ff800_monitor old = mon;
     if (role >= 0 && out >= 0)
         ff800_monitor_assign(&mon, (int)json_int(j, role, -1), (int)json_int(j, out, -2));
@@ -364,12 +365,14 @@ static void msg_assign(const struct json *j)
         ff800_monitor_cue_to(&mon, (int)json_int(j, cue, -1));
     if (spk_b >= 0)
         ff800_monitor_speaker_b(&mon, json_bool(j, spk_b, false));
+    if (cue_out >= 0)
+        ff800_monitor_cue(&mon, (int)json_int(j, cue_out, -2), (int)json_int(j, json_get(j, 0, "cue_n"), 2));
     schedule_save();
 
-    const int pairs[4] = { old.out[FF800_CR_MAIN], old.out[FF800_CR_MAIN_B],
-                           mon.out[FF800_CR_MAIN], mon.out[FF800_CR_MAIN_B] };
+    const int pairs[6] = { old.out[FF800_CR_MAIN], old.out[FF800_CR_MAIN_B], old.out[old.cue_to],
+                           mon.out[FF800_CR_MAIN], mon.out[FF800_CR_MAIN_B], mon.out[mon.cue_to] };
     bool done[FF800_NCH] = { false };
-    for (int i = 0; i < 4 && connected; i++)
+    for (int i = 0; i < 6 && connected; i++)
         for (int k = 0; k < 2 && pairs[i] >= 0; k++)
             if (!done[pairs[i] + k]) {
                 done[pairs[i] + k] = true;

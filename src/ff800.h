@@ -181,6 +181,7 @@ struct ff800_monitor {
     int out[FF800_CR_NROLES];
     int cue_to;                    /* FF800_CR_MAIN or FF800_CR_PHONES1..4 */
     bool speaker_b;                /* Main mix on Main B, Main silent */
+    int cue, cue_n;                /* output (cue_n channels) played on cue_to; -1 none; not saved */
 };
 
 void ff800_monitor_default(struct ff800_monitor *mon);
@@ -188,6 +189,7 @@ void ff800_monitor_default(struct ff800_monitor *mon);
 int  ff800_monitor_assign(struct ff800_monitor *mon, int role, int out);
 int  ff800_monitor_cue_to(struct ff800_monitor *mon, int role);
 int  ff800_monitor_speaker_b(struct ff800_monitor *mon, bool on);   /* -EINVAL without Main and Main B */
+int  ff800_monitor_cue(struct ff800_monitor *mon, int out, int n);  /* -1: off; -EINVAL on the cue target */
 
 /* --- state file ---------------------------------------------------------- */
 /* Default path: $XDG_CONFIG_HOME/ember800/state (or ~/.config/ember800/state). */

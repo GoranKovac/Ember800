@@ -86,6 +86,14 @@ void ff800_monitor_default(struct ff800_monitor *mon)
         mon->out[i] = -1;
     mon->cue_to = FF800_CR_MAIN;
     mon->speaker_b = false;
+    mon->cue = -1;
+    mon->cue_n = 1;
+}
+
+static bool cue_on_target(const struct ff800_monitor *mon, int out, int n)
+{
+    const int t = mon->out[mon->cue_to];
+    return t < 0 || (out <= t + 1 && out + n - 1 >= t);
 }
 
 int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
@@ -100,6 +108,22 @@ int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
     mon->out[role] = out;
     if (mon->out[FF800_CR_MAIN] < 0 || mon->out[FF800_CR_MAIN_B] < 0)
         mon->speaker_b = false;
+    if (mon->cue >= 0 && cue_on_target(mon, mon->cue, mon->cue_n))
+        mon->cue = -1;
+    return 0;
+}
+
+int ff800_monitor_cue(struct ff800_monitor *mon, int out, int n)
+{
+    if (out == -1) {
+        mon->cue = -1;
+        return 0;
+    }
+    if ((n != 1 && n != 2) || out < 0 || out + n > FF800_NCH || (n == 2 && out % 2) ||
+        cue_on_target(mon, out, n))
+        return -EINVAL;
+    mon->cue = out;
+    mon->cue_n = n;
     return 0;
 }
 
@@ -116,6 +140,8 @@ int ff800_monitor_cue_to(struct ff800_monitor *mon, int role)
     if (role != FF800_CR_MAIN && (role < FF800_CR_PHONES1 || role > FF800_CR_PHONES4))
         return -EINVAL;
     mon->cue_to = role;
+    if (mon->cue >= 0 && cue_on_target(mon, mon->cue, mon->cue_n))
+        mon->cue = -1;
     return 0;
 }
 
