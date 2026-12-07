@@ -357,12 +357,49 @@ static void elem_ptrs(struct ff800_mixer *m, int kind, int src, int dst,
     }
 }
 
+static bool in_pair(int ch, int first) { return first >= 0 && (ch == first || ch == first + 1); }
+
 static int write_elem(struct ff800 *d, int kind, int src, int dst)
 {
     int32_t *g;
     uint8_t *f;
-    elem_ptrs(&d->mix, kind, src, dst, &g, &f);
-    return fw_write1(&d->fw, mixer_addr(kind, src, dst), (uint32_t)hw_value(*g, *f));
+    const struct ff800_monitor *mon = d->mon;
+    const int ch = kind == FF800_MIX_OUTPUT ? src : dst;
+    int from = dst;
+    bool silent = false;
+    if (mon && mon->out[FF800_CR_MAIN] >= 0 && mon->out[FF800_CR_MAIN_B] >= 0) {
+        const int m0 = mon->out[FF800_CR_MAIN], b0 = mon->out[FF800_CR_MAIN_B];
+        if (kind == FF800_MIX_OUTPUT)
+            silent = mon->speaker_b ? in_pair(ch, m0) : in_pair(ch, b0);
+        else if (mon->speaker_b && in_pair(ch, b0))
+            from = m0 + (dst - b0);                  /* Main B plays the Main submix */
+    }
+    elem_ptrs(&d->mix, kind, src, from, &g, &f);
+    return fw_write1(&d->fw, mixer_addr(kind, src, dst), silent ? 0 : (uint32_t)hw_value(*g, *f));
+}
+
+static int write_linked(struct ff800 *d, int kind, int src, int dst)
+{
+    int r = write_elem(d, kind, src, dst);
+    const struct ff800_monitor *mon = d->mon;
+    if (r == 0 && kind != FF800_MIX_OUTPUT && mon && mon->speaker_b &&
+        mon->out[FF800_CR_MAIN_B] >= 0 && in_pair(dst, mon->out[FF800_CR_MAIN]))
+        r = write_elem(d, kind, src, mon->out[FF800_CR_MAIN_B] + (dst - mon->out[FF800_CR_MAIN]));
+    return r;
+}
+
+int ff800_apply_output(struct ff800 *d, int ch)
+{
+    int r;
+    if (ch < 0 || ch >= FF800_NCH)
+        return -EINVAL;
+    for (int src = 0; src < FF800_NCH; src++) {
+        if ((r = write_elem(d, FF800_MIX_INPUT, src, ch)) < 0)
+            return r;
+        if ((r = write_elem(d, FF800_MIX_PLAYBACK, src, ch)) < 0)
+            return r;
+    }
+    return write_elem(d, FF800_MIX_OUTPUT, ch, 0);
 }
 
 /* Loopback switches: one quadlet per output channel, always written as a
@@ -385,7 +422,7 @@ int ff800_set_gain(struct ff800 *d, int kind, int src, int dst, int32_t gain)
     if (gain > FF800_GAIN_MAX) gain = FF800_GAIN_MAX;
     elem_ptrs(&d->mix, kind, src, dst, &g, &f);
     *g = gain;
-    return write_elem(d, kind, src, dst);
+    return write_linked(d, kind, src, dst);
 }
 
 int ff800_set_flags(struct ff800 *d, int kind, int src, int dst, uint8_t flags)
@@ -405,7 +442,7 @@ int ff800_set_flags(struct ff800 *d, int kind, int src, int dst, uint8_t flags)
     if (changed & FF800_MF_LOOPBACK)
         r = write_loopback(d);
     if (r == 0 && changed != FF800_MF_LOOPBACK)
-        r = write_elem(d, kind, src, dst);
+        r = write_linked(d, kind, src, dst);
     return r;
 }
 

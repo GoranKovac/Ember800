@@ -73,6 +73,7 @@ static void open_dev(void)
     int r = ff800_open(&dev, dev_path);
     if (r < 0)
         die(dev_path ? dev_path : "Fireface 800 not found", r);
+    dev.mon = &mon;
 }
 
 static void load_state(void)

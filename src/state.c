@@ -85,6 +85,7 @@ void ff800_monitor_default(struct ff800_monitor *mon)
     for (int i = 0; i < FF800_CR_NROLES; i++)
         mon->out[i] = -1;
     mon->cue_to = FF800_CR_MAIN;
+    mon->speaker_b = false;
 }
 
 int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
@@ -97,6 +98,16 @@ int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
         if (out != -1 && i != role && mon->out[i] == out)
             return -EINVAL;
     mon->out[role] = out;
+    if (mon->out[FF800_CR_MAIN] < 0 || mon->out[FF800_CR_MAIN_B] < 0)
+        mon->speaker_b = false;
+    return 0;
+}
+
+int ff800_monitor_speaker_b(struct ff800_monitor *mon, bool on)
+{
+    if (on && (mon->out[FF800_CR_MAIN] < 0 || mon->out[FF800_CR_MAIN_B] < 0))
+        return -EINVAL;
+    mon->speaker_b = on;
     return 0;
 }
 
@@ -132,6 +143,7 @@ int ff800_state_save(const char *path, const struct ff800_config *c, const struc
     for (int i = 0; i < FF800_CR_NROLES; i++)
         fprintf(f, "%s %d\n", cr_keys[i], mon->out[i]);
     fprintf(f, "cr_cue_to %d\n", mon->cue_to);
+    fprintf(f, "cr_speaker_b %d\n", mon->speaker_b);
     for (int dst = 0; dst < FF800_NCH; dst++)
         for (int src = 0; src < FF800_NCH; src++)
             fprintf(f, "input %d %d %d %u\n", dst, src,
@@ -161,7 +173,7 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
     ff800_config_default(c);
     ff800_mixer_default(m);
     ff800_monitor_default(mon);
-    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN;
+    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN, spk_b = 0;
     for (int i = 0; i < FF800_CR_NROLES; i++)
         cr[i] = -1;
 
@@ -191,6 +203,8 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
         } else if (sscanf(line, "%*s %ld", &v) == 1) {
             if (!strcmp(key, "cr_cue_to"))
                 cue = (int)v;
+            if (!strcmp(key, "cr_speaker_b"))
+                spk_b = v != 0;
             for (int i = 0; i < FF800_CR_NROLES; i++)
                 if (!strcmp(key, cr_keys[i]))
                     cr[i] = (int)v;
@@ -210,6 +224,7 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
     for (int i = 0; i < FF800_CR_NROLES; i++)
         ff800_monitor_assign(mon, i, cr[i]);
     ff800_monitor_cue_to(mon, cue);
+    ff800_monitor_speaker_b(mon, spk_b);
     return 0;
 }
 
