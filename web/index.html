@@ -113,6 +113,12 @@ button.name:hover { background: var(--btn); }
 .cr .crbtns hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid rgba(255,255,255,.18); }
 .cr .name b { white-space: nowrap; font-size: 14px; }
 .strip.empty { border-style: dashed; background: none; }
+.menu { position: fixed; z-index: 20; min-width: 120px; padding: 4px; border-radius: 8px;
+  background: #2b2b30; border: 1px solid #47474e; box-shadow: 0 4px 16px #000b; }
+.menu .mi { position: relative; padding: 5px 24px 5px 10px; border-radius: 5px; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.menu .mi:hover, .menu .mi.open { background: var(--accent); color: var(--accent-fg); }
+.menu .mi.more::after { content: "›"; position: absolute; right: 9px; }
+.menu .mi.cur { font-weight: 700; }
 .strip.empty .none { flex: 1; display: flex; align-items: center; text-align: center; font-size: 12px; color: var(--dim); }
 
 /* ---------- settings ---------- */
@@ -207,9 +213,18 @@ function localOf(g) {
 }
 const nameOf = (row, g) => `${kindOf(row, g.first)} ${localOf(g)}`;
 
-const CR_ROLES = [{ label: "Main", first: -1 }];
-const crRole = ch => CR_ROLES.find(r => r.first >= 0 && (ch === r.first || ch === r.first + 1));
+const CR_MAIN = 0, CR_NAMES = ["Main", "Main B", "Phones 1", "Phones 2", "Phones 3", "Phones 4"];
+const CR_MENU = ["Main Out", "Main Out B", "Phones 1", "Phones 2", "Phones 3", "Phones 4"];
+const CR_ORDER = [2, 3, 4, 5, 1, 0];              /* left to right: Phones 1-4, Main B, Main */
+const crOut = () => (S && S.mon ? S.mon.out : []);
+function crRole(ch) {
+  const o = crOut();
+  for (let r = 0; r < o.length; r++)
+    if (o[r] >= 0 && (ch === o[r] || ch === o[r] + 1)) return { role: r, label: CR_NAMES[r], first: o[r] };
+  return null;
+}
 const outName = g => { const r = crRole(g.first); return r ? r.label : nameOf(ROW_OUT, g); };
+const tmPairName = f => f < 8 ? `AN ${f + 1}/${f + 2}` : f === 8 ? "PH 9/10" : f === 10 ? "SPDIF" : `ADAT ${f - 11}/${f - 10}`;
 
 /* ================= state ================= */
 let S = null;                 /* {cfg, mix} from ember800d */
@@ -483,13 +498,14 @@ function crSection() {
   const sec = el("div", "cr");
   sec.appendChild(el("div", "crtitle", "Control Room"));
   const body = el("div", "crbody");
-  for (const r of CR_ROLES) {
-    if (r.first < 0) {                                   /* Main with no output: an empty place */
-      if (r.label === "Main") body.appendChild(el("div", "strip pair empty",
-        `<div class="name"><small>&nbsp;</small><b>${r.label}</b><i>&nbsp;</i></div><div class="none">No output<br>assigned</div>`));
+  for (const r of CR_ORDER) {
+    const first = crOut()[r] ?? -1;
+    if (first < 0) {                                     /* Main with no output: an empty place */
+      if (r === CR_MAIN) body.appendChild(el("div", "strip pair empty",
+        `<div class="name"><small>&nbsp;</small><b>${CR_NAMES[r]}</b><i>&nbsp;</i></div><div class="none">No output<br>assigned</div>`));
       continue;
     }
-    const s = outStrip({ first: r.first, n: 2 }, r);
+    const s = outStrip({ first, n: 2 }, { role: r, label: CR_NAMES[r], first });
     strips.push(s); body.appendChild(s.el);
   }
   const col = el("div", "crbtns");
@@ -500,11 +516,76 @@ function crSection() {
                     ["Assign", "Choose which outputs are Main, Main B and Phones"]]) {
     if (!it) { col.appendChild(el("hr")); continue; }     /* null: separator line */
     const [t, title] = it;
+    if (t === "Assign") {
+      const b = chip("Assign ▾", title); b.onclick = () => assignMenu(b); col.appendChild(b); continue;
+    }
     const b = chip(t, title + " (not available yet)"); b.disabled = true; col.appendChild(b);
   }
   body.appendChild(col); sec.appendChild(body);
   return sec;
 }
+
+let menuEl = null;
+function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+function popup(items, x, y, alt) {          /* items: {label, cur, sub, pick}; keeps on screen */
+  const m = el("div", "menu");
+  for (const it of items) {
+    const row = el("div", "mi" + (it.sub ? " more" : "") + (it.cur ? " cur" : ""), it.label);
+    m.appendChild(row);
+    if (it.sub) {
+      const open = () => {
+        if (row.classList.contains("open")) return;
+        for (const o of m.querySelectorAll(".mi.open")) o.classList.remove("open");
+        menuEl.querySelectorAll(".menu.l2").forEach(e => e.remove());
+        row.classList.add("open");
+        const r = row.getBoundingClientRect(), mr = m.getBoundingClientRect();
+        const sm = popup(it.sub(), mr.right - 2, r.top - 5, mr.left + 2);
+        sm.classList.add("l2"); menuEl.appendChild(sm);
+      };
+      row.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") open(); });
+      row.onclick = open;
+    } else {
+      row.onclick = () => { closeMenu(); it.pick(); };
+      row.addEventListener("pointerenter", () => {
+        if (m.classList.contains("l2")) return;
+        for (const o of m.querySelectorAll(".mi.open")) o.classList.remove("open");
+        menuEl.querySelectorAll(".menu.l2").forEach(e => e.remove());
+      });
+    }
+  }
+  m.style.visibility = "hidden"; document.body.appendChild(m);
+  const w = m.offsetWidth, h = m.offsetHeight, W = innerWidth, H = innerHeight;
+  if (x + w > W - 4) x = alt != null ? alt - w : W - 4 - w;     /* no room: the other side */
+  m.style.left = Math.max(4, x) + "px";
+  m.style.top = clamp(y, 4, Math.max(4, H - 4 - h)) + "px";
+  m.style.visibility = "";
+  return m;
+}
+function assignMenu(btn) {
+  if (menuEl) { closeMenu(); return; }
+  const out = crOut();
+  const roleSub = r => () => {
+    const items = [{ label: "None", cur: out[r] < 0, pick: () => send({ t: "assign", role: r, out: -1 }) }];
+    for (let f = 0; f < NCH; f += 2) {
+      const owner = out.indexOf(f);
+      if (owner >= 0 && owner !== r) continue;            /* another role has it */
+      items.push({ label: tmPairName(f), cur: out[r] === f, pick: () => send({ t: "assign", role: r, out: f }) });
+    }
+    return items;
+  };
+  const cueSub = () => [0, 2, 3, 4, 5].map(r => ({ label: CR_MENU[r], cur: S.mon.cue_to === r,
+                                                  pick: () => send({ t: "assign", cue_to: r }) }));
+  const items = CR_MENU.map((label, r) => ({ label, sub: roleSub(r) }));
+  items.push({ label: "Cue/PFL to", sub: cueSub });
+  const b = btn.getBoundingClientRect();
+  const m = el("div");                       /* holds the menu and its open submenu */
+  menuEl = m; document.body.appendChild(m);
+  const top = popup(items, b.left, b.bottom + 2);
+  if (top.getBoundingClientRect().top < b.bottom) top.style.top = Math.max(4, b.top - 2 - top.offsetHeight) + "px";
+  m.appendChild(top);
+}
+document.addEventListener("pointerdown", e => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest(".crbtns")) closeMenu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
 
 function outStrip(out, role) {
   const e = el("div", "strip" + (out.n === 2 ? " pair" : ""));
@@ -761,10 +842,12 @@ function onMsg(m) {
     case "state": {
       busyBy = "";
       const first = !S;
-      S = { cfg: m.cfg, mix: m.mix };
-      if (first) { buildMixer(); buildSettings(); } else laterRefresh();
+      const monChanged = S && JSON.stringify(S.mon) !== JSON.stringify(m.mon);
+      S = { cfg: m.cfg, mix: m.mix, mon: m.mon };
+      if (first) { buildMixer(); buildSettings(); } else if (monChanged) { closeMenu(); buildMixer(); } else laterRefresh();
       break;
     }
+    case "mon": if (S) { S.mon = m.mon; closeMenu(); buildMixer(); } break;
     case "cfg": if (S) { S.cfg = m.cfg; laterRefresh(); } break;
     case "gains": if (S) { for (const [k, s, d, v] of m.l) if (k === ROW_OUT) S.mix.output[s] = v; else mat(k)[d][s] = v; laterRefresh(); } break;
     case "flags": if (S) { for (const [k, s, d, v] of m.l) if (k === ROW_OUT) S.mix.output_flags[s] = v; else fmat(k)[d][s] = v; laterRefresh(); } break;

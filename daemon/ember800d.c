@@ -44,6 +44,7 @@ extern const unsigned long ff800_web_icon_len;
 #define SAVE_DELAY_MS 1000
 
 static struct ff800 dev;           /* cfg/mix are the truth, connected or not */
+static struct ff800_monitor mon;   /* Control Room assignments (software only) */
 static bool connected;
 static bool need_flash_init;       /* no state file: take the unit's flash */
 static const char *dev_path;
@@ -138,11 +139,20 @@ static void put_status(struct sbuf *b)
     sb_add(b, "}");
 }
 
+static void put_mon(struct sbuf *b)
+{
+    sb_add(b, "{\"out\":[");
+    for (int i = 0; i < FF800_CR_NROLES; i++) sb_addf(b, i ? ",%d" : "%d", mon.out[i]);
+    sb_addf(b, "],\"cue_to\":%d}", mon.cue_to);
+}
+
 static void put_state(struct sbuf *b)
 {
     const struct ff800_mixer *m = &dev.mix;
     sb_add(b, "{\"t\":\"state\",\"cfg\":");
     put_cfg(b);
+    sb_add(b, ",\"mon\":");
+    put_mon(b);
     sb_add(b, ",\"mix\":{\"input\":");
     put_matrix_i32(b, m->input);
     sb_add(b, ",\"playback\":");
@@ -200,7 +210,7 @@ static void schedule_save(void) { t_save = now_ms() + SAVE_DELAY_MS; }
 static void save_now(void)
 {
     t_save = 0;
-    if (ff800_state_save(ff800_state_path(), &dev.cfg, &dev.mix) < 0)
+    if (ff800_state_save(ff800_state_path(), &dev.cfg, &dev.mix, &mon) < 0)
         logf_("saving %s failed", ff800_state_path());
 }
 
@@ -342,6 +352,23 @@ static void msg_cfg(const struct json *j, int obj)
     sb_free(&b);
 }
 
+static void msg_assign(const struct json *j)
+{
+    const int role = json_get(j, 0, "role"), out = json_get(j, 0, "out"), cue = json_get(j, 0, "cue_to");
+    if (role >= 0 && out >= 0)
+        ff800_monitor_assign(&mon, (int)json_int(j, role, -1), (int)json_int(j, out, -2));
+    if (cue >= 0)
+        ff800_monitor_cue_to(&mon, (int)json_int(j, cue, -1));
+    schedule_save();
+
+    struct sbuf b = { 0 };
+    sb_add(&b, "{\"t\":\"mon\",\"mon\":");
+    put_mon(&b);
+    sb_add(&b, "}");
+    send_buf(NULL, &b);        /* everyone, the sender too: a refused change snaps back */
+    sb_free(&b);
+}
+
 static void msg_flash(struct net_client *from, const struct json *j, int op)
 {
     if (!connected) { send_msg(from, "Device not connected"); return; }
@@ -423,6 +450,7 @@ static void on_message(struct net_client *c, const char *text, size_t len, void 
     else if (json_eq(&j, t, "flags"))  msg_elems(c, &j, json_get(&j, 0, "l"), false, text);
     else if (json_eq(&j, t, "cfg"))    msg_cfg(&j, json_get(&j, 0, "cfg"));
     else if (json_eq(&j, t, "flash"))  msg_flash(c, &j, json_get(&j, 0, "op"));
+    else if (json_eq(&j, t, "assign")) msg_assign(&j);
     else if (json_eq(&j, t, "rate"))   msg_rate(c, json_int(&j, json_get(&j, 0, "hz"), 0));
 }
 
@@ -679,7 +707,8 @@ int main(int argc, char **argv)
     ff800_config_default(&dev.cfg);
     ff800_mixer_default(&dev.mix);
     dev.fw.fd = -1;
-    if (ff800_state_load(ff800_state_path(), &dev.cfg, &dev.mix) < 0) need_flash_init = true;
+    ff800_monitor_default(&mon);
+    if (ff800_state_load(ff800_state_path(), &dev.cfg, &dev.mix, &mon) < 0) need_flash_init = true;
 
     struct sigaction sa = { .sa_handler = on_signal };
     sigaction(SIGINT, &sa, NULL);
