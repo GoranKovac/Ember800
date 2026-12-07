@@ -101,6 +101,19 @@ button.name:hover { background: var(--btn); }
 .chip.on { background: var(--accent); color: var(--accent-fg); }
 .chip.warn.on { background: var(--warn); color: #1e1e1e; }
 .chip.err.on { background: var(--err); color: #fff; }
+.chip:disabled, .chip:disabled:hover { background: var(--btn); opacity: .35; cursor: default; }
+.chip.cue { width: 100%; }
+
+.cr { display: flex; flex-direction: column; gap: 4px; padding: 3px 5px 5px; border-radius: 10px; flex: none;
+  border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.14); }
+.cr .crtitle { font-size: 12px; font-weight: 700; color: var(--dim); text-align: center; }
+.cr .crbody { display: flex; gap: 3px; flex: 1; }
+.cr .crbtns { display: flex; flex-direction: column; gap: 3px; padding: 4px 0 0 3px; }
+.cr .crbtns .chip { width: 76px; height: 24px; }
+.cr .crbtns hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid rgba(255,255,255,.18); }
+.cr .name b { white-space: nowrap; font-size: 14px; }
+.strip.empty { border-style: dashed; background: none; }
+.strip.empty .none { flex: 1; display: flex; align-items: center; text-align: center; font-size: 12px; color: var(--dim); }
 
 /* ---------- settings ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -194,6 +207,10 @@ function localOf(g) {
 }
 const nameOf = (row, g) => `${kindOf(row, g.first)} ${localOf(g)}`;
 
+const CR_ROLES = [{ label: "Main", first: -1 }];
+const crRole = ch => CR_ROLES.find(r => r.first >= 0 && (ch === r.first || ch === r.first + 1));
+const outName = g => { const r = crRole(g.first); return r ? r.label : nameOf(ROW_OUT, g); };
+
 /* ================= state ================= */
 let S = null;                 /* {cfg, mix} from ember800d */
 let status = { connected: false };
@@ -204,7 +221,7 @@ const saveView = () => localStorage.setItem("ember800.view", JSON.stringify(view
 function groups(row) {
   const out = [];
   for (let ch = 0; ch < NCH;) {
-    const pair = ch % 2 === 0 && view.paired[row][ch >> 1];
+    const pair = ch % 2 === 0 && (view.paired[row][ch >> 1] || (row === ROW_OUT && !!crRole(ch)));
     out.push({ first: ch, n: pair ? 2 : 1 });
     ch += pair ? 2 : 1;
   }
@@ -399,12 +416,14 @@ function buildMixer() {
     const box = el("div", "strips");
     let prevKind = "";
     for (const g of groups(row)) {
+      if (row === ROW_OUT && crRole(g.first)) continue;   /* shown in Control Room */
       const kind = kindOf(row, g.first);
       if (prevKind && kind !== prevKind) box.appendChild(el("div", "gap"));
       prevKind = kind;
       const s = row === ROW_OUT ? outStrip(g) : sendStrip(row, g);
       strips.push(s); box.appendChild(s.el);
     }
+    if (row === ROW_OUT) { box.appendChild(el("div", "gap")); box.appendChild(crSection()); }
     panel.appendChild(box);
     root.appendChild(panel);
     titles[row].dataset.base = heads[row];
@@ -460,9 +479,37 @@ function sendStrip(row, src) {
   return { el: e, row, g: src, refresh, feed };
 }
 
-function outStrip(out) {
+function crSection() {
+  const sec = el("div", "cr");
+  sec.appendChild(el("div", "crtitle", "Control Room"));
+  const body = el("div", "crbody");
+  for (const r of CR_ROLES) {
+    if (r.first < 0) {                                   /* Main with no output: an empty place */
+      if (r.label === "Main") body.appendChild(el("div", "strip pair empty",
+        `<div class="name"><small>&nbsp;</small><b>${r.label}</b><i>&nbsp;</i></div><div class="none">No output<br>assigned</div>`));
+      continue;
+    }
+    const s = outStrip({ first: r.first, n: 2 }, r);
+    strips.push(s); body.appendChild(s.el);
+  }
+  const col = el("div", "crbtns");
+  for (const it of [["Dim", "Lower Main by the Dim amount"], ["Recall", "Set Main to the stored listening level"],
+                    ["Speaker B", "Play the Main mix on Main B instead"], ["Mono", "Main in mono, (L+R)/2"], null,
+                    ["Ext. In", "Play the external input on Main instead of the mix"],
+                    ["Talkback", "Talkback mic to the Phones, Phones lowered"], null,
+                    ["Assign", "Choose which outputs are Main, Main B and Phones"]]) {
+    if (!it) { col.appendChild(el("hr")); continue; }     /* null: separator line */
+    const [t, title] = it;
+    const b = chip(t, title + " (not available yet)"); b.disabled = true; col.appendChild(b);
+  }
+  body.appendChild(col); sec.appendChild(body);
+  return sec;
+}
+
+function outStrip(out, role) {
   const e = el("div", "strip" + (out.n === 2 ? " pair" : ""));
-  const name = nameEl(ROW_OUT, out, true);
+  const name = role ? el("button", "name", `<small>${kindOf(ROW_OUT, out.first)}</small><b>${role.label}</b><i>${localOf(out)}</i>`)
+                    : nameEl(ROW_OUT, out, true);
   name.title = "Show what is sent to this output";
   name.onclick = () => { view.sel = out.first; saveView(); refreshMixer(); };
   const fader = makeFader(g => { for (let i = 0; i < out.n; i++) setGain(ROW_OUT, out.first + i, 0, g); db.textContent = dbText(g); });
@@ -482,8 +529,13 @@ function outStrip(out) {
   };
   mute.onclick = () => setFlag(MUTE, !mute.classList.contains("on"));
   lb.onclick = () => setFlag(LOOPBACK, !lb.classList.contains("on"));
-  const btns = el("div", "btns"); btns.append(st, mute, lb);
+  const btns = el("div", "btns");
+  if (role) btns.append(mute, lb); else btns.append(st, mute, lb);   /* Control Room outputs are always pairs */
   e.append(name, fm, db, btns);
+  if (!role) {
+    const cue = chip("Cue", "Listen to this output on Main (not available yet)", "cue"); cue.disabled = true;
+    e.appendChild(cue);
+  }
   function refresh(sel) {
     const g = gain(ROW_OUT, out.first, 0);
     fader.set(g); db.textContent = dbText(g);
@@ -502,7 +554,7 @@ function refreshMixer() {
   if (!S) return;
   const dst = selectedOut();
   for (const s of strips) s.refresh(dst);
-  const dn = nameOf(ROW_OUT, dst);
+  const dn = outName(dst);
   titles[ROW_IN].textContent = `${titles[ROW_IN].dataset.base}  →  ${dn}`;
   titles[ROW_PLAY].textContent = `${titles[ROW_PLAY].dataset.base}  →  ${dn}`;
   titles[ROW_OUT].textContent = titles[ROW_OUT].dataset.base;
