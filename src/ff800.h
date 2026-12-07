@@ -182,6 +182,10 @@ struct ff800_monitor {
     int cue_to;                    /* FF800_CR_MAIN or FF800_CR_PHONES1..4 */
     bool speaker_b;                /* Main mix on Main B, Main silent */
     int cue, cue_n;                /* output (cue_n channels) played on cue_to; -1 none; not saved */
+    bool tb_out[FF800_NCH];        /* outputs that receive Talkback; on when assigned as Phones */
+    int tb_input;                  /* talkback mic input channel, -1 none */
+    int tb_dim;                    /* dB the rest is lowered by while talking; >= 99: silent */
+    bool talkback;                 /* the button; not saved */
 };
 
 void ff800_monitor_default(struct ff800_monitor *mon);
@@ -190,6 +194,9 @@ int  ff800_monitor_assign(struct ff800_monitor *mon, int role, int out);
 int  ff800_monitor_cue_to(struct ff800_monitor *mon, int role);
 int  ff800_monitor_speaker_b(struct ff800_monitor *mon, bool on);   /* -EINVAL without Main and Main B */
 int  ff800_monitor_cue(struct ff800_monitor *mon, int out, int n);  /* -1: off; -EINVAL on the cue target */
+int  ff800_monitor_talkback(struct ff800_monitor *mon, bool on);    /* -EINVAL without a talkback input */
+int  ff800_monitor_tb_input(struct ff800_monitor *mon, int ch);     /* -1: none */
+int  ff800_monitor_tb_dim(struct ff800_monitor *mon, int db);       /* 0..99 */
 
 /* --- state file ---------------------------------------------------------- */
 /* Default path: $XDG_CONFIG_HOME/ember800/state (or ~/.config/ember800/state). */

@@ -88,6 +88,11 @@ void ff800_monitor_default(struct ff800_monitor *mon)
     mon->speaker_b = false;
     mon->cue = -1;
     mon->cue_n = 1;
+    for (int i = 0; i < FF800_NCH; i++)
+        mon->tb_out[i] = false;
+    mon->tb_input = -1;
+    mon->tb_dim = 20;
+    mon->talkback = false;
 }
 
 static bool cue_on_target(const struct ff800_monitor *mon, int out, int n)
@@ -105,11 +110,39 @@ int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
     for (int i = 0; i < FF800_CR_NROLES; i++)
         if (out != -1 && i != role && mon->out[i] == out)
             return -EINVAL;
+    if (out >= 0 && out != mon->out[role] && role >= FF800_CR_PHONES1)
+        mon->tb_out[out] = mon->tb_out[out + 1] = true;
     mon->out[role] = out;
     if (mon->out[FF800_CR_MAIN] < 0 || mon->out[FF800_CR_MAIN_B] < 0)
         mon->speaker_b = false;
     if (mon->cue >= 0 && cue_on_target(mon, mon->cue, mon->cue_n))
         mon->cue = -1;
+    return 0;
+}
+
+int ff800_monitor_talkback(struct ff800_monitor *mon, bool on)
+{
+    if (on && mon->tb_input < 0)
+        return -EINVAL;
+    mon->talkback = on;
+    return 0;
+}
+
+int ff800_monitor_tb_input(struct ff800_monitor *mon, int ch)
+{
+    if (ch < -1 || ch >= FF800_NCH)
+        return -EINVAL;
+    mon->tb_input = ch;
+    if (ch < 0)
+        mon->talkback = false;
+    return 0;
+}
+
+int ff800_monitor_tb_dim(struct ff800_monitor *mon, int db)
+{
+    if (db < 0 || db > 99)
+        return -EINVAL;
+    mon->tb_dim = db;
     return 0;
 }
 
@@ -170,6 +203,12 @@ int ff800_state_save(const char *path, const struct ff800_config *c, const struc
         fprintf(f, "%s %d\n", cr_keys[i], mon->out[i]);
     fprintf(f, "cr_cue_to %d\n", mon->cue_to);
     fprintf(f, "cr_speaker_b %d\n", mon->speaker_b);
+    long tb = 0;
+    for (int i = 0; i < FF800_NCH; i++)
+        tb |= (long)mon->tb_out[i] << i;
+    fprintf(f, "cr_tb_outputs %ld\n", tb);
+    fprintf(f, "cr_tb_input %d\n", mon->tb_input);
+    fprintf(f, "cr_tb_dim %d\n", mon->tb_dim);
     for (int dst = 0; dst < FF800_NCH; dst++)
         for (int src = 0; src < FF800_NCH; src++)
             fprintf(f, "input %d %d %d %u\n", dst, src,
@@ -199,7 +238,8 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
     ff800_config_default(c);
     ff800_mixer_default(m);
     ff800_monitor_default(mon);
-    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN, spk_b = 0;
+    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN, spk_b = 0, tb_in = -1, tb_dim = 20;
+    long tb = -1;
     for (int i = 0; i < FF800_CR_NROLES; i++)
         cr[i] = -1;
 
@@ -231,6 +271,12 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
                 cue = (int)v;
             if (!strcmp(key, "cr_speaker_b"))
                 spk_b = v != 0;
+            if (!strcmp(key, "cr_tb_outputs"))
+                tb = v;
+            if (!strcmp(key, "cr_tb_input"))
+                tb_in = (int)v;
+            if (!strcmp(key, "cr_tb_dim"))
+                tb_dim = (int)v;
             for (int i = 0; i < FF800_CR_NROLES; i++)
                 if (!strcmp(key, cr_keys[i]))
                     cr[i] = (int)v;
@@ -251,6 +297,11 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
         ff800_monitor_assign(mon, i, cr[i]);
     ff800_monitor_cue_to(mon, cue);
     ff800_monitor_speaker_b(mon, spk_b);
+    if (tb >= 0)
+        for (int i = 0; i < FF800_NCH; i++)
+            mon->tb_out[i] = (tb >> i) & 1;
+    ff800_monitor_tb_input(mon, tb_in);
+    ff800_monitor_tb_dim(mon, tb_dim);
     return 0;
 }
 
