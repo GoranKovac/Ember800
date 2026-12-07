@@ -359,32 +359,82 @@ static void elem_ptrs(struct ff800_mixer *m, int kind, int src, int dst,
 
 static bool in_pair(int ch, int first) { return first >= 0 && (ch == first || ch == first + 1); }
 
-static int write_elem(struct ff800 *d, int kind, int src, int dst)
+static bool has_b(const struct ff800_monitor *mon)
+{
+    return mon && mon->out[FF800_CR_MAIN] >= 0 && mon->out[FF800_CR_MAIN_B] >= 0;
+}
+
+static int cue_target(const struct ff800_monitor *mon)
+{
+    return mon && mon->cue >= 0 ? mon->out[mon->cue_to] : -1;
+}
+
+static bool is_cued(const struct ff800_monitor *mon, int ch)
+{
+    return mon && mon->cue >= 0 && ch >= mon->cue && ch < mon->cue + mon->cue_n;
+}
+
+static int32_t send_value(struct ff800 *d, int kind, int src, int ch, bool cue)
 {
     int32_t *g;
     uint8_t *f;
     const struct ff800_monitor *mon = d->mon;
-    const int ch = kind == FF800_MIX_OUTPUT ? src : dst;
-    int from = dst;
-    bool silent = false;
-    if (mon && mon->out[FF800_CR_MAIN] >= 0 && mon->out[FF800_CR_MAIN_B] >= 0) {
-        const int m0 = mon->out[FF800_CR_MAIN], b0 = mon->out[FF800_CR_MAIN_B];
-        if (kind == FF800_MIX_OUTPUT)
-            silent = mon->speaker_b ? in_pair(ch, m0) : in_pair(ch, b0);
-        else if (mon->speaker_b && in_pair(ch, b0))
-            from = m0 + (dst - b0);                  /* Main B plays the Main submix */
+    if (has_b(mon) && mon->speaker_b && in_pair(ch, mon->out[FF800_CR_MAIN_B]))
+        ch = mon->out[FF800_CR_MAIN] + (ch - mon->out[FF800_CR_MAIN_B]);   /* Main B plays the Main submix */
+    const int t = cue ? cue_target(mon) : -1;
+    if (in_pair(ch, t)) {                                                  /* the cued output, after its fader */
+        const int c = mon->cue + (mon->cue_n == 2 ? ch - t : 0);
+        const int32_t fader = d->mix.output_flags[c] & FF800_MF_MUTE ? 0 : d->mix.output[c];
+        const int64_t v = (int64_t)send_value(d, kind, src, c, false) * fader / FF800_GAIN_0DB;
+        return (int32_t)(v > FF800_GAIN_MAX ? FF800_GAIN_MAX : v < -FF800_GAIN_MAX ? -FF800_GAIN_MAX : v);
     }
-    elem_ptrs(&d->mix, kind, src, from, &g, &f);
+    elem_ptrs(&d->mix, kind, src, ch, &g, &f);
+    return hw_value(*g, *f);
+}
+
+static int write_elem(struct ff800 *d, int kind, int src, int dst)
+{
+    const struct ff800_monitor *mon = d->mon;
+    if (kind != FF800_MIX_OUTPUT)
+        return fw_write1(&d->fw, mixer_addr(kind, src, dst), (uint32_t)send_value(d, kind, src, dst, true));
+    int32_t *g;
+    uint8_t *f;
+    elem_ptrs(&d->mix, kind, src, dst, &g, &f);
+    const bool silent = has_b(mon) && in_pair(src, mon->out[mon->speaker_b ? FF800_CR_MAIN : FF800_CR_MAIN_B]);
     return fw_write1(&d->fw, mixer_addr(kind, src, dst), silent ? 0 : (uint32_t)hw_value(*g, *f));
+}
+
+static int write_sends(struct ff800 *d, int ch)
+{
+    int r = 0;
+    for (int src = 0; src < FF800_NCH && r == 0; src++)
+        if ((r = write_elem(d, FF800_MIX_INPUT, src, ch)) == 0)
+            r = write_elem(d, FF800_MIX_PLAYBACK, src, ch);
+    return r;
 }
 
 static int write_linked(struct ff800 *d, int kind, int src, int dst)
 {
     int r = write_elem(d, kind, src, dst);
     const struct ff800_monitor *mon = d->mon;
-    if (r == 0 && kind != FF800_MIX_OUTPUT && mon && mon->speaker_b &&
-        mon->out[FF800_CR_MAIN_B] >= 0 && in_pair(dst, mon->out[FF800_CR_MAIN]))
-        r = write_elem(d, kind, src, mon->out[FF800_CR_MAIN_B] + (dst - mon->out[FF800_CR_MAIN]));
+    if (r < 0 || !mon)
+        return r;
+    const int t = cue_target(mon);
+    const int b = has_b(mon) && mon->speaker_b ? mon->out[FF800_CR_MAIN_B] : -1;
+    if (kind == FF800_MIX_OUTPUT) {
+        if (!is_cued(mon, src))
+            return r;
+        for (int k = 0; k < 2 && r == 0; k++)                 /* the cue level follows its fader */
+            r = write_sends(d, t + k);
+        for (int k = 0; k < 2 && r == 0 && b >= 0 && t == mon->out[FF800_CR_MAIN]; k++)
+            r = write_sends(d, b + k);
+        return r;
+    }
+    const int firsts[3] = { mon->out[FF800_CR_MAIN], b, t };
+    for (int i = 0; i < 3; i++)
+        for (int k = 0; k < 2 && firsts[i] >= 0 && r == 0; k++)
+            if (firsts[i] + k != dst)
+                r = write_elem(d, kind, src, firsts[i] + k);
     return r;
 }
 
@@ -393,12 +443,8 @@ int ff800_apply_output(struct ff800 *d, int ch)
     int r;
     if (ch < 0 || ch >= FF800_NCH)
         return -EINVAL;
-    for (int src = 0; src < FF800_NCH; src++) {
-        if ((r = write_elem(d, FF800_MIX_INPUT, src, ch)) < 0)
-            return r;
-        if ((r = write_elem(d, FF800_MIX_PLAYBACK, src, ch)) < 0)
-            return r;
-    }
+    if ((r = write_sends(d, ch)) < 0)
+        return r;
     return write_elem(d, FF800_MIX_OUTPUT, ch, 0);
 }
 
