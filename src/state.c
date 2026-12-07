@@ -4,6 +4,8 @@
  *
  *   # comment
  *   <key> <values...>
+ *   cr_main, cr_main_b, cr_phones1..4 <first output of the pair, -1 none>
+ *   cr_cue_to <role>
  *   input    <dst> <src> <gain> <flags>
  *   playback <dst> <src> <gain> <flags>
  *   output   <ch> <gain> <flags>
@@ -74,7 +76,40 @@ static const struct field fields[] = {
 };
 #define NFIELDS (sizeof(fields) / sizeof(fields[0]))
 
-int ff800_state_save(const char *path, const struct ff800_config *c, const struct ff800_mixer *m)
+static const char *const cr_keys[FF800_CR_NROLES] = {
+    "cr_main", "cr_main_b", "cr_phones1", "cr_phones2", "cr_phones3", "cr_phones4",
+};
+
+void ff800_monitor_default(struct ff800_monitor *mon)
+{
+    for (int i = 0; i < FF800_CR_NROLES; i++)
+        mon->out[i] = -1;
+    mon->cue_to = FF800_CR_MAIN;
+}
+
+int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
+{
+    if (role < 0 || role >= FF800_CR_NROLES)
+        return -EINVAL;
+    if (out != -1 && (out < 0 || out >= FF800_NCH - 1 || out % 2))
+        return -EINVAL;
+    for (int i = 0; i < FF800_CR_NROLES; i++)
+        if (out != -1 && i != role && mon->out[i] == out)
+            return -EINVAL;
+    mon->out[role] = out;
+    return 0;
+}
+
+int ff800_monitor_cue_to(struct ff800_monitor *mon, int role)
+{
+    if (role != FF800_CR_MAIN && (role < FF800_CR_PHONES1 || role > FF800_CR_PHONES4))
+        return -EINVAL;
+    mon->cue_to = role;
+    return 0;
+}
+
+int ff800_state_save(const char *path, const struct ff800_config *c, const struct ff800_mixer *m,
+                     const struct ff800_monitor *mon)
 {
     char tmp[PATH_MAX];
     int r = mkdir_parents(path);
@@ -94,6 +129,9 @@ int ff800_state_save(const char *path, const struct ff800_config *c, const struc
         case F_U32:  fprintf(f, "%s %u\n", fields[i].key, *(const uint32_t *)p); break;
         }
     }
+    for (int i = 0; i < FF800_CR_NROLES; i++)
+        fprintf(f, "%s %d\n", cr_keys[i], mon->out[i]);
+    fprintf(f, "cr_cue_to %d\n", mon->cue_to);
     for (int dst = 0; dst < FF800_NCH; dst++)
         for (int src = 0; src < FF800_NCH; src++)
             fprintf(f, "input %d %d %d %u\n", dst, src,
@@ -113,7 +151,8 @@ int ff800_state_save(const char *path, const struct ff800_config *c, const struc
     return rename(tmp, path) < 0 ? -errno : 0;
 }
 
-int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixer *m)
+int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixer *m,
+                     struct ff800_monitor *mon)
 {
     FILE *f = fopen(path, "r");
     if (!f)
@@ -121,6 +160,10 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
 
     ff800_config_default(c);
     ff800_mixer_default(m);
+    ff800_monitor_default(mon);
+    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN;
+    for (int i = 0; i < FF800_CR_NROLES; i++)
+        cr[i] = -1;
 
     char line[256], key[64];
     while (fgets(line, sizeof(line), f)) {
@@ -146,6 +189,11 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
             m->output[a] = g;
             m->output_flags[a] = (uint8_t)fl;
         } else if (sscanf(line, "%*s %ld", &v) == 1) {
+            if (!strcmp(key, "cr_cue_to"))
+                cue = (int)v;
+            for (int i = 0; i < FF800_CR_NROLES; i++)
+                if (!strcmp(key, cr_keys[i]))
+                    cr[i] = (int)v;
             for (size_t i = 0; i < NFIELDS; i++) {
                 if (strcmp(key, fields[i].key))
                     continue;
@@ -159,6 +207,9 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
         }
     }
     fclose(f);
+    for (int i = 0; i < FF800_CR_NROLES; i++)
+        ff800_monitor_assign(mon, i, cr[i]);
+    ff800_monitor_cue_to(mon, cue);
     return 0;
 }
 

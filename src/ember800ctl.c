@@ -49,6 +49,7 @@ static const char *usage_text =
 "  loopback <ch> on|off            record output <ch> instead of input <ch>\n";
 
 static struct ff800 dev;
+static struct ff800_monitor mon;
 static const char *dev_path;
 
 static void die(const char *msg, int err)
@@ -76,14 +77,14 @@ static void open_dev(void)
 
 static void load_state(void)
 {
-    int r = ff800_state_load(ff800_state_path(), &dev.cfg, &dev.mix);
+    int r = ff800_state_load(ff800_state_path(), &dev.cfg, &dev.mix, &mon);
     if (r < 0)
         die("no saved state; run 'ember800ctl init' first", 0);
 }
 
 static void save_state(void)
 {
-    int r = ff800_state_save(ff800_state_path(), &dev.cfg, &dev.mix);
+    int r = ff800_state_save(ff800_state_path(), &dev.cfg, &dev.mix, &mon);
     if (r < 0)
         die(ff800_state_path(), r);
 }
@@ -470,6 +471,7 @@ int main(int argc, char **argv)
 {
     int i = 1;
     dev.fw.fd = -1;
+    ff800_monitor_default(&mon);
     if (i + 1 < argc && !strcmp(argv[i], "-d")) {
         dev_path = argv[i + 1];
         i += 2;

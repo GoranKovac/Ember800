@@ -167,11 +167,29 @@ int ff800_flash_check_mixer(struct ff800 *d, const struct ff800_mixer *m);
 /* fw_strerror, plus FF800_E_VERIFY */
 const char *ff800_strerror(int err);
 
+enum ff800_cr_role {
+    FF800_CR_MAIN, FF800_CR_MAIN_B,
+    FF800_CR_PHONES1, FF800_CR_PHONES2, FF800_CR_PHONES3, FF800_CR_PHONES4,
+    FF800_CR_NROLES
+};
+
+struct ff800_monitor {
+    int out[FF800_CR_NROLES];
+    int cue_to;                    /* FF800_CR_MAIN or FF800_CR_PHONES1..4 */
+};
+
+void ff800_monitor_default(struct ff800_monitor *mon);
+/* -EINVAL for a bad role, a bad pair or a pair another role has */
+int  ff800_monitor_assign(struct ff800_monitor *mon, int role, int out);
+int  ff800_monitor_cue_to(struct ff800_monitor *mon, int role);
+
 /* --- state file ---------------------------------------------------------- */
 /* Default path: $XDG_CONFIG_HOME/ember800/state (or ~/.config/ember800/state). */
 const char *ff800_state_path(void);
-int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixer *m);
-int ff800_state_save(const char *path, const struct ff800_config *c, const struct ff800_mixer *m);
+int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixer *m,
+                     struct ff800_monitor *mon);
+int ff800_state_save(const char *path, const struct ff800_config *c, const struct ff800_mixer *m,
+                     const struct ff800_monitor *mon);
 
 /* One controller at a time: every ember800d takes this lock
  * ($XDG_RUNTIME_DIR/ember800.lock). Returns an fd to keep open, or -1 if
