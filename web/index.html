@@ -56,6 +56,10 @@ main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 /* each channel in its own frame, like a console strip */
 .strip { background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.07); }
 .strip.sel { background: rgba(53,132,228,.16); border-color: rgba(53,132,228,.45); }
+.strip { position: relative; }
+.tbbadge { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700;
+  line-height: 14px; background: var(--accent); color: var(--accent-fg); box-shadow: 0 1px 2px #0008; pointer-events: none; }
+.tbbadge.talk { background: var(--ok); color: #1e1e1e; }
 .name { width: 100%; border: 0; background: none; border-radius: 6px; padding: 2px 0 3px; text-align: center; line-height: 1.15; }
 .name small { display: block; font-size: 13px; color: #b4b4bc; }
 .name b { font-size: 15px; }
@@ -82,6 +86,8 @@ button.name:hover { background: var(--btn); }
 .fader .track { position: absolute; left: 12px; width: 4px; top: 12px; bottom: 12px; border-radius: 2px; background: var(--track); }
 .fader .fill { position: absolute; left: 12px; width: 4px; bottom: 12px; border-radius: 2px; background: var(--accent); }
 .fader.muted .fill { background: var(--dim); opacity: .5; }
+.fader.tb .cap { background: var(--accent); } .fader.tb .cap b { background: #fff; }
+.fader.tb.talk .cap { background: var(--ok); } .fader.tb.talk .cap b { background: #303030; }
 .fader .tick { position: absolute; left: 2px; width: 4px; height: 1px; background: var(--dim); opacity: .6; }
 .fader .tick.zero { width: 8px; left: 0; background: var(--fg); opacity: .9; }
 .fader .cap { position: absolute; left: 8px; width: 12px; height: 24px; margin-top: -12px; border-radius: 3px;
@@ -103,8 +109,12 @@ button.name:hover { background: var(--btn); }
 .chip.on { background: var(--accent); color: var(--accent-fg); }
 .chip.warn.on { background: var(--warn); color: #1e1e1e; }
 .chip.err.on { background: var(--err); color: #fff; }
+.chip.talkbtn.on { background: var(--ok); color: #1e1e1e; }
 .chip:disabled, .chip:disabled:hover { background: var(--btn); opacity: .35; cursor: default; }
 .chip.cue { width: 100%; }
+.btns2 { display: flex; gap: 1px; width: 100%; }
+.btns2 .chip.cue { flex: 1; width: auto; }
+.chip.tb.talk { background: var(--ok); color: #1e1e1e; }
 
 .cr { display: flex; flex-direction: column; gap: 4px; padding: 3px 5px 5px; border-radius: 10px; flex: none;
   border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.14); }
@@ -117,6 +127,8 @@ button.name:hover { background: var(--btn); }
 .strip.empty { border-style: dashed; background: none; }
 .strip.live { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 .strip.idle { opacity: .4; }
+.strip.tbsrc { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.strip.tbsrc.talk { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 .strip.cuetgt, .strip.cuetgt.live { opacity: 1; border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
 .menu { position: fixed; z-index: 20; min-width: 120px; padding: 4px; border-radius: 8px;
   background: #2b2b30; border: 1px solid #47474e; box-shadow: 0 4px 16px #000b; }
@@ -162,8 +174,8 @@ select { flex: 1; font: inherit; color: var(--fg); background: var(--btn); borde
 /* wide screen: mixer and settings side by side, each scrolls on its own */
 @media (min-width: 900px) {
   #mixpane { display: block; flex: 1 1 auto; }
-  #settings { display: block; flex: 0 0 clamp(260px, 24%, 500px); border-left: 1px solid #1a1a1d; background: #26262a; }
-  body.nosettings #settings { display: none; }
+  #settings, #cr { display: none; flex: 0 0 clamp(260px, 24%, 500px); border-left: 1px solid #1a1a1d; background: #26262a; }
+  body.side-settings #settings, body.side-cr #cr { display: block; }
   #tab-mixer { display: none; }
 }
 @media (max-width: 520px) { header { padding: 6px; gap: 6px; } .tabs button { padding: 6px 8px; } }
@@ -175,11 +187,13 @@ select { flex: 1; font: inherit; color: var(--fg); background: var(--btn); borde
   <div class="title"><b>Fireface 800</b><span id="sub">Connecting…</span></div>
   <div class="tabs">
     <button id="tab-mixer" class="on">Mixer</button>
+    <button id="tab-cr">Control Room</button>
     <button id="tab-settings">Settings</button>
   </div>
 </header>
 <main>
   <div class="page on" id="mixpane"><div id="mixer"></div></div>
+  <div class="page" id="cr"><div class="grid" id="crgrid"></div></div>
   <div class="page" id="settings"><div class="grid" id="grid"></div></div>
 </main>
 <div id="toast"></div>
@@ -479,6 +493,15 @@ function sendStrip(row, src) {
   inv.onclick = () => setFlag(INVERT, !inv.classList.contains("on"));
   const btns = el("div", "btns"); btns.append(st, mute, inv);
   e.append(name, pan.el, fm, db, btns);
+  const tbIn = row === ROW_IN && S.mon && S.mon.tb_input >= src.first && S.mon.tb_input < src.first + src.n;
+  if (tbIn) {
+    fader.el.classList.add("tb"); fader.el.classList.toggle("talk", !!S.mon.talkback);
+    e.classList.add("tbsrc"); e.classList.toggle("talk", !!S.mon.talkback);
+    const badge = el("div", "tbbadge" + (S.mon.talkback ? " talk" : ""), "TB");
+    badge.title = "Talkback mic input" + (src.n === 2 ? ` (${nameOf(ROW_IN, { first: S.mon.tb_input, n: 1 })})` : "") +
+                  ". Heard only on TB outputs while Talkback is on, at its fader level there.";
+    e.appendChild(badge);
+  }
 
   function write() { writeSend(row, src, dst, fader.get(), pan.get()); }
   function refresh(d) {
@@ -529,12 +552,19 @@ function crSection() {
   for (const it of [["Dim", "Lower Main by the Dim amount"], ["Recall", "Set Main to the stored listening level"],
                     ["Speaker B", "Play the Main mix on Main B instead"], ["Mono", "Main in mono, (L+R)/2"], null,
                     ["Ext. In", "Play the external input on Main instead of the mix"],
-                    ["Talkback", "Talkback mic to the Phones, Phones lowered"], null,
+                    ["Talkback", "Talkback mic to the outputs with TB on, the rest lowered there"], null,
                     ["Assign", "Choose which outputs are Main, Main B and Phones"]]) {
     if (!it) { col.appendChild(el("hr")); continue; }     /* null: separator line */
     const [t, title] = it;
     if (t === "Assign") {
       const b = chip("Assign ▾", title); b.onclick = () => assignMenu(b); col.appendChild(b); continue;
+    }
+    if (t === "Talkback") {
+      const ok = S.mon.tb_input >= 0;
+      const b = chip(t, ok ? title : "Choose the talkback input in the Control Room panel first", "talkbtn");
+      b.disabled = !ok; b.classList.toggle("on", !!S.mon.talkback);
+      b.onclick = () => send({ t: "assign", talkback: !S.mon.talkback });
+      col.appendChild(b); continue;
     }
     if (t === "Speaker B") {
       const b = chip(t, bPair() ? title : "Assign Main and Main B first");
@@ -646,7 +676,12 @@ function outStrip(out, role) {
             : onTarget ? "Cue plays here" : `Listen to this output on ${CR_NAMES[S.mon.cue_to]}`;
   cue.classList.toggle("on", S.mon.cue === out.first);
   cue.onclick = () => send({ t: "assign", cue: S.mon.cue === out.first ? -1 : out.first, cue_n: out.n });
-  e.appendChild(cue);
+  const tbOn = !!S.mon.tb_out[out.first];
+  const tb = chip("TB", "Talkback: this output gets the talkback mic, the rest lowered", "tb");
+  tb.classList.toggle("on", tbOn); tb.classList.toggle("talk", tbOn && S.mon.talkback);
+  tb.onclick = () => send({ t: "assign", tb_out: out.first, tb_n: out.n, tb_on: !tbOn });
+  const row2 = el("div", "btns2"); row2.append(tb, cue);
+  e.appendChild(row2);
   function refresh(sel) {
     const g = gain(ROW_OUT, out.first, 0);
     fader.set(g); db.textContent = dbText(g);
@@ -684,9 +719,9 @@ function togglePair(row, ch) {
 
 /* ================= settings ================= */
 const refreshers = [];
-function card(title, cls = "") {
+function card(title, cls = "", grid = "#grid") {
   const c = el("div", "card " + cls); c.appendChild(el("h3", "", title));
-  const b = el("div", "box"); c.appendChild(b); $("#grid").appendChild(c); return b;
+  const b = el("div", "box"); c.appendChild(b); $(grid).appendChild(c); return b;
 }
 function sendCfg(part) { Object.assign(S.cfg, part); send({ t: "cfg", cfg: part }); }
 function check(box, label, get, set) {     /* on/off toggle; neighbours share a row */
@@ -715,7 +750,7 @@ function statusLine(box, k) {
 let st = {};
 
 function buildSettings() {
-  $("#grid").innerHTML = ""; refreshers.length = 0;
+  $("#grid").innerHTML = ""; $("#crgrid").innerHTML = ""; refreshers.length = 0;
   /* The four switches stay folded away behind one button, so a stray tap
      can't switch 48 V; unfolded they act at once. They fold again after
      20 s untouched. */
@@ -806,6 +841,22 @@ function buildSettings() {
 
   /* Settings and mixer together, as TotalMix stores them. Click twice
      (within 3 s) instead of a dialog: a stray click does nothing. */
+  b = card("Talkback", "wide", "#crgrid");
+  {
+    const l = el("div", "line"), s = el("select");
+    s.appendChild(Object.assign(el("option", "", "None"), { value: -1 }));
+    for (let ch = 0; ch < NCH; ch++) s.appendChild(Object.assign(el("option", "", nameOf(ROW_IN, { first: ch, n: 1 })), { value: ch }));
+    s.onchange = () => send({ t: "assign", tb_input: +s.value });
+    refreshers.push(() => { s.value = S.mon.tb_input; });
+    const s2 = el("select");
+    for (const db of [6, 10, 15, 20, 30, 40, 60, 99])
+      s2.appendChild(Object.assign(el("option", "", db >= 99 ? "−∞ dB" : `−${db} dB`), { value: db }));
+    s2.onchange = () => send({ t: "assign", tb_dim: +s2.value });
+    refreshers.push(() => { s2.value = S.mon.tb_dim; });
+    l.append(el("span", "", "Input"), s, el("span", "", "Dim"), s2); b.appendChild(l);
+    b.appendChild(el("div", "sub", "The talkback input is reserved for talkback: it is heard only on TB outputs while Talkback is on."));
+  }
+
   b = card("Device flash", "wide");
   const fc = el("div", "cols"); b.appendChild(fc);
   const fbtn = (t, again, op) => {
@@ -875,10 +926,10 @@ function onMsg(m) {
       const first = !S;
       const monChanged = S && JSON.stringify(S.mon) !== JSON.stringify(m.mon);
       S = { cfg: m.cfg, mix: m.mix, mon: m.mon };
-      if (first) { buildMixer(); buildSettings(); } else if (monChanged) { closeMenu(); buildMixer(); } else laterRefresh();
+      if (first) { buildMixer(); buildSettings(); } else if (monChanged) { closeMenu(); buildMixer(); refreshSettings(); } else laterRefresh();
       break;
     }
-    case "mon": if (S) { S.mon = m.mon; closeMenu(); buildMixer(); } break;
+    case "mon": if (S) { S.mon = m.mon; closeMenu(); buildMixer(); refreshSettings(); } break;
     case "cfg": if (S) { S.cfg = m.cfg; laterRefresh(); } break;
     case "gains": if (S) { for (const [k, s, d, v] of m.l) if (k === ROW_OUT) S.mix.output[s] = v; else mat(k)[d][s] = v; laterRefresh(); } break;
     case "flags": if (S) { for (const [k, s, d, v] of m.l) if (k === ROW_OUT) S.mix.output_flags[s] = v; else fmat(k)[d][s] = v; laterRefresh(); } break;
@@ -894,26 +945,31 @@ document.addEventListener("dragstart", e => e.preventDefault());
 /* tabs */
 const wide = matchMedia("(min-width: 900px)");
 function tab(name) {
-  for (const [t, page] of [["mixer", "mixpane"], ["settings", "settings"]]) {
+  for (const [t, page] of [["mixer", "mixpane"], ["cr", "cr"], ["settings", "settings"]]) {
     $("#tab-" + t).classList.toggle("on", t === name);
     $("#" + page).classList.toggle("on", t === name);
   }
   location.hash = name === "mixer" ? "" : name;
 }
 /* wide: the Settings button shows/hides the side column; narrow: tabs */
-function sideShown(on) {
-  document.body.classList.toggle("nosettings", !on);
-  $("#tab-settings").classList.toggle("on", on);
-  localStorage.setItem("ember800.side", on ? "1" : "0");
+const SIDES = ["cr", "settings"];
+function sideShown(name) {
+  for (const t of SIDES) {
+    document.body.classList.toggle("side-" + t, t === name);
+    $("#tab-" + t).classList.toggle("on", t === name);
+  }
+  localStorage.setItem("ember800.side", name || "0");
 }
 function layout() {
   if (wide.matches) {
-    $("#mixpane").classList.add("on"); $("#settings").classList.remove("on");
-    sideShown(localStorage.getItem("ember800.side") !== "0");
-  } else tab(location.hash === "#settings" ? "settings" : "mixer");
+    $("#mixpane").classList.add("on"); for (const t of SIDES) $("#" + t).classList.remove("on");
+    const v = localStorage.getItem("ember800.side");
+    sideShown(SIDES.includes(v) ? v : v === "0" ? "" : "settings");
+  } else tab(SIDES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "mixer");
 }
 $("#tab-mixer").onclick = () => tab("mixer");
-$("#tab-settings").onclick = () => wide.matches ? sideShown(document.body.classList.contains("nosettings")) : tab("settings");
+for (const t of SIDES)
+  $("#tab-" + t).onclick = () => wide.matches ? sideShown(document.body.classList.contains("side-" + t) ? "" : t) : tab(t);
 wide.addEventListener("change", layout);
 layout();
 

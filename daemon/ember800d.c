@@ -143,8 +143,11 @@ static void put_mon(struct sbuf *b)
 {
     sb_add(b, "{\"out\":[");
     for (int i = 0; i < FF800_CR_NROLES; i++) sb_addf(b, i ? ",%d" : "%d", mon.out[i]);
-    sb_addf(b, "],\"cue_to\":%d,\"speaker_b\":%s,\"cue\":%d,\"cue_n\":%d}",
+    sb_addf(b, "],\"cue_to\":%d,\"speaker_b\":%s,\"cue\":%d,\"cue_n\":%d,\"tb_out\":[",
             mon.cue_to, mon.speaker_b ? "true" : "false", mon.cue, mon.cue_n);
+    for (int i = 0; i < FF800_NCH; i++) sb_addf(b, i ? ",%d" : "%d", mon.tb_out[i]);
+    sb_addf(b, "],\"tb_input\":%d,\"tb_dim\":%d,\"talkback\":%s}",
+            mon.tb_input, mon.tb_dim, mon.talkback ? "true" : "false");
 }
 
 static void put_state(struct sbuf *b)
@@ -367,6 +370,20 @@ static void msg_assign(const struct json *j)
         ff800_monitor_speaker_b(&mon, json_bool(j, spk_b, false));
     if (cue_out >= 0)
         ff800_monitor_cue(&mon, (int)json_int(j, cue_out, -2), (int)json_int(j, json_get(j, 0, "cue_n"), 2));
+    const int tb_in = json_get(j, 0, "tb_input"), tb_dim = json_get(j, 0, "tb_dim");
+    const int tb_out = json_get(j, 0, "tb_out"), talk = json_get(j, 0, "talkback");
+    if (tb_in >= 0)
+        ff800_monitor_tb_input(&mon, (int)json_int(j, tb_in, -2));
+    if (tb_dim >= 0)
+        ff800_monitor_tb_dim(&mon, (int)json_int(j, tb_dim, -1));
+    if (tb_out >= 0) {
+        const long ch = json_int(j, tb_out, -1), n = json_int(j, json_get(j, 0, "tb_n"), 1);
+        const bool on = json_bool(j, json_get(j, 0, "tb_on"), false);
+        for (long k = 0; k < n && k < 2; k++)
+            if (ch >= 0 && ch + k < FF800_NCH) mon.tb_out[ch + k] = on;
+    }
+    if (talk >= 0)
+        ff800_monitor_talkback(&mon, json_bool(j, talk, false));
     schedule_save();
 
     const int pairs[6] = { old.out[FF800_CR_MAIN], old.out[FF800_CR_MAIN_B], old.out[old.cue_to],
@@ -378,6 +395,12 @@ static void msg_assign(const struct json *j)
                 done[pairs[i] + k] = true;
                 if (!dev_ok(ff800_apply_output(&dev, pairs[i] + k))) break;
             }
+    const bool tb_changed = old.talkback != mon.talkback || old.tb_input != mon.tb_input ||
+                            old.tb_dim != mon.tb_dim || memcmp(old.tb_out, mon.tb_out, sizeof mon.tb_out);
+    for (int ch = 0; ch < FF800_NCH && connected && tb_changed; ch++)
+        if (!done[ch] && (old.tb_input != mon.tb_input || old.tb_out[ch] || mon.tb_out[ch]) &&
+            !dev_ok(ff800_apply_output(&dev, ch)))
+            break;
 
     struct sbuf b = { 0 };
     sb_add(&b, "{\"t\":\"mon\",\"mon\":");
