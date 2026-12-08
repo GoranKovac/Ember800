@@ -146,8 +146,9 @@ static void put_mon(struct sbuf *b)
     sb_addf(b, "],\"cue_to\":%d,\"speaker_b\":%s,\"cue\":%d,\"cue_n\":%d,\"tb_out\":[",
             mon.cue_to, mon.speaker_b ? "true" : "false", mon.cue, mon.cue_n);
     for (int i = 0; i < FF800_NCH; i++) sb_addf(b, i ? ",%d" : "%d", mon.tb_out[i]);
-    sb_addf(b, "],\"tb_input\":%d,\"tb_dim\":%d,\"talkback\":%s}",
-            mon.tb_input, mon.tb_dim, mon.talkback ? "true" : "false");
+    sb_addf(b, "],\"tb_input\":%d,\"tb_dim\":%d,\"talkback\":%s,\"dim\":%s,\"dim_db\":%d,\"recall\":%d,\"mono\":%s}",
+            mon.tb_input, mon.tb_dim, mon.talkback ? "true" : "false", mon.dim ? "true" : "false",
+            mon.dim_db, mon.recall, mon.mono ? "true" : "false");
 }
 
 static void put_state(struct sbuf *b)
@@ -384,6 +385,24 @@ static void msg_assign(const struct json *j)
     }
     if (talk >= 0)
         ff800_monitor_talkback(&mon, json_bool(j, talk, false));
+    const int dim = json_get(j, 0, "dim"), dim_db = json_get(j, 0, "dim_db");
+    const int rec = json_get(j, 0, "recall"), rec_set = json_get(j, 0, "recall_gain");
+    if (dim_db >= 0)
+        ff800_monitor_dim_db(&mon, (int)json_int(j, dim_db, -1));
+    if (dim >= 0)
+        ff800_monitor_dim(&mon, json_bool(j, dim, false));
+    const int mono = json_get(j, 0, "mono");
+    if (mono >= 0)
+        ff800_monitor_mono(&mon, json_bool(j, mono, false));
+    if (rec_set >= 0)
+        ff800_monitor_recall(&mon, (int32_t)json_int(j, rec_set, -1));
+    const int main_pair = ff800_monitor_main(&mon);
+    const bool recalled = rec >= 0 && json_bool(j, rec, false) && main_pair >= 0;
+    if (recalled) {                                       /* moves the Main fader, Dim off */
+        mon.dim = false;
+        for (int k = 0; k < 2; k++)
+            set_gain(FF800_MIX_OUTPUT, main_pair + k, 0, mon.recall);
+    }
     schedule_save();
 
     const int pairs[6] = { old.out[FF800_CR_MAIN], old.out[FF800_CR_MAIN_B], old.out[old.cue_to],
@@ -402,6 +421,7 @@ static void msg_assign(const struct json *j)
             !dev_ok(ff800_apply_output(&dev, ch)))
             break;
 
+    if (recalled) { broadcast_state(); return; }
     struct sbuf b = { 0 };
     sb_add(&b, "{\"t\":\"mon\",\"mon\":");
     put_mon(&b);
