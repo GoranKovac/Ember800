@@ -146,9 +146,10 @@ static void put_mon(struct sbuf *b)
     sb_addf(b, "],\"cue_to\":%d,\"speaker_b\":%s,\"cue\":%d,\"cue_n\":%d,\"tb_out\":[",
             mon.cue_to, mon.speaker_b ? "true" : "false", mon.cue, mon.cue_n);
     for (int i = 0; i < FF800_NCH; i++) sb_addf(b, i ? ",%d" : "%d", mon.tb_out[i]);
-    sb_addf(b, "],\"tb_input\":%d,\"tb_dim\":%d,\"talkback\":%s,\"dim\":%s,\"dim_db\":%d,\"recall\":%d,\"mono\":%s}",
+    sb_addf(b, "],\"tb_input\":%d,\"tb_dim\":%d,\"talkback\":%s,\"dim\":%s,\"dim_db\":%d,\"recall\":%d,\"mono\":%s,"
+               "\"ext\":%s,\"ext_in\":%d,\"ext_gain\":%d}",
             mon.tb_input, mon.tb_dim, mon.talkback ? "true" : "false", mon.dim ? "true" : "false",
-            mon.dim_db, mon.recall, mon.mono ? "true" : "false");
+            mon.dim_db, mon.recall, mon.mono ? "true" : "false", mon.ext ? "true" : "false", mon.ext_in, mon.ext_gain);
 }
 
 static void put_state(struct sbuf *b)
@@ -394,6 +395,13 @@ static void msg_assign(const struct json *j)
     const int mono = json_get(j, 0, "mono");
     if (mono >= 0)
         ff800_monitor_mono(&mon, json_bool(j, mono, false));
+    const int ext = json_get(j, 0, "ext"), ext_in = json_get(j, 0, "ext_in"), ext_gain = json_get(j, 0, "ext_gain");
+    if (ext_in >= 0)
+        ff800_monitor_ext_in(&mon, (int)json_int(j, ext_in, -2));
+    if (ext_gain >= 0)
+        ff800_monitor_ext_gain(&mon, (int32_t)json_int(j, ext_gain, -1));
+    if (ext >= 0)
+        ff800_monitor_ext(&mon, json_bool(j, ext, false));
     if (rec_set >= 0)
         ff800_monitor_recall(&mon, (int32_t)json_int(j, rec_set, -1));
     const int main_pair = ff800_monitor_main(&mon);

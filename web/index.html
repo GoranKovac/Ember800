@@ -15,7 +15,7 @@
   --bg: #222226; --card: #2e2e33; --card-border: #3c3c42; --header: #303034;
   --fg: #f2f2f2; --dim: #9a9aa2; --accent: #3584e4; --accent-fg: #fff;
   --btn: #3a3a40; --btn-hover: #46464d; --track: #4a4a52;
-  --ok: #33d17a; --warn: #f6d32d; --err: #e01b24; --dim-on: #ff7800; --mono-on: #c061cb;
+  --ok: #33d17a; --warn: #f6d32d; --err: #e01b24; --dim-on: #ff7800; --mono-on: #c061cb; --ext-on: #2ec2b4; --ext-idle: #1f6f68;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
@@ -65,7 +65,13 @@ main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .chip.dimbtn.on { background: var(--dim-on); color: #1e1e1e; }
 .chip.monobtn.on { background: var(--mono-on); color: #1e1e1e; }
 .mainbadges span.mono { background: var(--mono-on); }
+.chip.extbtn.on { background: var(--ext-on); color: #1e1e1e; }
+.mainbadges span.ext { background: var(--ext-on); }
 .tbbadge.talk { background: var(--ok); color: #1e1e1e; }
+.srcbadges { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; pointer-events: none; }
+.srcbadges .tbbadge { position: static; transform: none; }
+.tbbadge.ext { background: var(--ext-idle); color: #fff; }
+.tbbadge.ext.on { background: var(--ext-on); color: #1e1e1e; }
 .name { width: 100%; border: 0; background: none; border-radius: 6px; padding: 2px 0 3px; text-align: center; line-height: 1.15; }
 .name small { display: block; font-size: 13px; color: #b4b4bc; }
 .name b { font-size: 15px; }
@@ -142,6 +148,8 @@ button.name:hover { background: var(--btn); }
 .strip.idle { opacity: .4; }
 .strip.tbsrc { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .strip.tbsrc.talk { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
+.strip.extsrc { border-color: var(--ext-idle); box-shadow: inset 0 0 0 1px var(--ext-idle); }
+.strip.extsrc.exton { border-color: var(--ext-on); box-shadow: inset 0 0 0 1px var(--ext-on); }
 .strip.cuetgt { opacity: 1; }
 .mainbadges span.cue { background: var(--warn); }
 .menu { position: fixed; z-index: 20; min-width: 120px; padding: 4px; border-radius: 8px;
@@ -509,14 +517,24 @@ function sendStrip(row, src) {
   const btns = el("div", "btns"); btns.append(st, mute, inv);
   e.append(name, pan.el, fm, db, btns);
   const tbIn = row === ROW_IN && S.mon && S.mon.tb_input >= src.first && S.mon.tb_input < src.first + src.n;
+  const extIn = row === ROW_IN && S.mon && S.mon.ext_in >= 0 && S.mon.ext_in <= src.first + src.n - 1 && S.mon.ext_in + 1 >= src.first;
+  const badges = el("div", "srcbadges");
   if (tbIn) {
     fader.el.classList.add("tb"); fader.el.classList.toggle("talk", !!S.mon.talkback);
     e.classList.add("tbsrc"); e.classList.toggle("talk", !!S.mon.talkback);
     const badge = el("div", "tbbadge" + (S.mon.talkback ? " talk" : ""), "TB");
     badge.title = "Talkback mic input" + (src.n === 2 ? ` (${nameOf(ROW_IN, { first: S.mon.tb_input, n: 1 })})` : "") +
                   ". Heard only on TB outputs while Talkback is on, at its fader level there.";
-    e.appendChild(badge);
+    badges.appendChild(badge);
   }
+  if (extIn) {
+    if (!tbIn) { e.classList.add("extsrc"); e.classList.toggle("exton", !!S.mon.ext); }
+    const badge = el("div", "tbbadge ext" + (S.mon.ext ? " on" : ""), "EXT");
+    badge.title = `External input (${nameOf(ROW_IN, { first: S.mon.ext_in, n: 2 })})` +
+                  (S.mon.ext ? ": playing on Main instead of the mix" : ". Ext. In plays it on Main instead of the mix.");
+    badges.appendChild(badge);
+  }
+  if (badges.childElementCount) e.appendChild(badges);
 
   function write() { writeSend(row, src, dst, fader.get(), pan.get()); }
   function refresh(d) {
@@ -590,6 +608,15 @@ function crSection() {
       const b = chip(t, ok ? title : "Assign Main first", "monobtn");
       b.disabled = !ok; b.classList.toggle("on", !!S.mon.mono);
       b.onclick = () => send({ t: "assign", mono: !S.mon.mono });
+      into.appendChild(b); continue;
+    }
+    if (t === "Ext. In") {
+      const ok = crOut()[CR_MAIN] >= 0 && S.mon.ext_in >= 0;
+      const b = chip(t, crOut()[CR_MAIN] < 0 ? "Assign Main first"
+                      : S.mon.ext_in < 0 ? "Choose the external input in the Control Room panel first"
+                      : `Play ${nameOf(ROW_IN, { first: S.mon.ext_in, n: 2 })} on Main instead of the mix`, "extbtn");
+      b.disabled = !ok; b.classList.toggle("on", !!S.mon.ext);
+      b.onclick = () => send({ t: "assign", ext: !S.mon.ext });
       into.appendChild(b); continue;
     }
     if (t === "Dim" || t === "Recall") {
@@ -722,9 +749,12 @@ function outStrip(out, role) {
   const row2 = el("div", "btns2"); row2.append(tb, cue);
   e.appendChild(row2);
   const cueHere = role && role.role === cueHeardOn(), isMain = role && out.first === activeMain();
-  if (cueHere || (isMain && (S.mon.dim || S.mon.mono))) {
+  const extHere = isMain && S.mon.ext && !(cueHere && S.mon.cue_to === CR_MAIN);
+  if (cueHere || (isMain && (S.mon.dim || S.mon.mono)) || extHere) {
     const badges = el("div", "mainbadges");
     if (cueHere) badges.appendChild(Object.assign(el("span", "cue", "CUE"), { title: "Playing the cued output instead of its mix" }));
+    if (extHere) badges.appendChild(Object.assign(el("span", "ext", "EXT"),
+      { title: `Ext. In: playing ${nameOf(ROW_IN, { first: S.mon.ext_in, n: 2 })} instead of the mix` }));
     if (isMain && S.mon.dim) badges.appendChild(Object.assign(el("span", "", "DIM"),
       { title: S.mon.dim_db >= 99 ? "Dim: Main muted" : `Dim: Main lowered by ${S.mon.dim_db} dB` }));
     if (isMain && S.mon.mono) badges.appendChild(Object.assign(el("span", "mono", "MONO"), { title: "Mono: Main plays (L+R)/2" }));
@@ -918,6 +948,25 @@ function buildSettings() {
     });
     l.append(el("span", "", "Level"), r, use); b.appendChild(l);
     b.appendChild(el("div", "sub", "Sets the Main fader to this level and switches Dim off."));
+  }
+
+  b = card("External Input", "wide", "#crgrid");
+  {
+    const l = el("div", "line"), s = el("select"), g = el("select");
+    s.appendChild(Object.assign(el("option", "", "None"), { value: -1 }));
+    for (let ch = 0; ch < NCH; ch += 2) s.appendChild(Object.assign(el("option", "", nameOf(ROW_IN, { first: ch, n: 2 })), { value: ch }));
+    s.onchange = () => send({ t: "assign", ext_in: +s.value });
+    g.onchange = () => send({ t: "assign", ext_gain: +g.value });
+    refreshers.push(() => {
+      s.value = S.mon.ext_in;
+      g.innerHTML = "";
+      const vals = [6, 3, 0, -3, -6, -10, -15, -20, -30].map(dbToGain);
+      if (!vals.includes(S.mon.ext_gain)) vals.unshift(S.mon.ext_gain);
+      for (const v of vals) g.appendChild(Object.assign(el("option", "", dbText(v) + " dB"), { value: v }));
+      g.value = S.mon.ext_gain;
+    });
+    l.append(el("span", "", "Input"), s, el("span", "", "Gain"), g); b.appendChild(l);
+    b.appendChild(el("div", "sub", "Ext. In plays this input pair on Main instead of the mix. Cue on Main wins over it."));
   }
 
   b = card("Talkback", "wide", "#crgrid");
