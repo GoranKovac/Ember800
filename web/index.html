@@ -15,7 +15,7 @@
   --bg: #222226; --card: #2e2e33; --card-border: #3c3c42; --header: #303034;
   --fg: #f2f2f2; --dim: #9a9aa2; --accent: #3584e4; --accent-fg: #fff;
   --btn: #3a3a40; --btn-hover: #46464d; --track: #4a4a52;
-  --ok: #33d17a; --warn: #f6d32d; --err: #e01b24;
+  --ok: #33d17a; --warn: #f6d32d; --err: #e01b24; --dim-on: #ff7800; --mono-on: #c061cb;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
@@ -59,6 +59,12 @@ main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .strip { position: relative; }
 .tbbadge { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); padding: 0 4px; border-radius: 4px; font-size: 10px; font-weight: 700;
   line-height: 14px; background: var(--accent); color: var(--accent-fg); box-shadow: 0 1px 2px #0008; pointer-events: none; }
+.mainbadges { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; }
+.mainbadges span { padding: 0 3px; border-radius: 4px; font-size: 9px; font-weight: 700; line-height: 14px;
+  background: var(--dim-on); color: #1e1e1e; box-shadow: 0 1px 2px #0008; }
+.chip.dimbtn.on { background: var(--dim-on); color: #1e1e1e; }
+.chip.monobtn.on { background: var(--mono-on); color: #1e1e1e; }
+.mainbadges span.mono { background: var(--mono-on); }
 .tbbadge.talk { background: var(--ok); color: #1e1e1e; }
 .name { width: 100%; border: 0; background: none; border-radius: 6px; padding: 2px 0 3px; text-align: center; line-height: 1.15; }
 .name small { display: block; font-size: 13px; color: #b4b4bc; }
@@ -121,15 +127,23 @@ button.name:hover { background: var(--btn); }
 .cr .crtitle { font-size: 12px; font-weight: 700; color: var(--dim); text-align: center; }
 .cr .crbody { display: flex; gap: 3px; flex: 1; }
 .cr .crbtns { display: flex; flex-direction: column; gap: 3px; padding: 4px 0 0 3px; }
+.cr .crmain { display: flex; gap: 3px; padding: 3px; border-radius: 9px 0 9px 9px; background: rgba(0,0,0,.22); }
+.cr .crmain + .crbtns { padding: 0 0 0 3px; }
+.cr .crmaingrp { display: flex; flex-direction: column; gap: 3px; padding: 7px 5px 5px 6px; margin: 0 0 3px -6px;
+  border-radius: 0 9px 9px 0; background: rgba(0,0,0,.22); }
+.cr .crmaingrp { position: relative; }
+.cr .crmaingrp::after { content: ""; position: absolute; left: 0; top: 100%; width: 8px; height: 8px; pointer-events: none;
+  background: radial-gradient(circle at 100% 100%, transparent 7.5px, rgba(0,0,0,.22) 8px); }
+.cr .crmaingrp hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid rgba(255,255,255,.18); }
 .cr .crbtns .chip { width: 76px; height: 24px; }
 .cr .crbtns hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid rgba(255,255,255,.18); }
 .cr .name b { white-space: nowrap; font-size: 14px; }
 .strip.empty { border-style: dashed; background: none; }
-.strip.live { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 .strip.idle { opacity: .4; }
 .strip.tbsrc { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .strip.tbsrc.talk { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
-.strip.cuetgt, .strip.cuetgt.live { opacity: 1; border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+.strip.cuetgt { opacity: 1; }
+.mainbadges span.cue { background: var(--warn); }
 .menu { position: fixed; z-index: 20; min-width: 120px; padding: 4px; border-radius: 8px;
   background: #2b2b30; border: 1px solid #47474e; box-shadow: 0 4px 16px #000b; }
 .menu .mi { position: relative; padding: 5px 24px 5px 10px; border-radius: 5px; font-size: 13px; white-space: nowrap; cursor: pointer; }
@@ -236,6 +250,7 @@ const CR_MAIN = 0, CR_NAMES = ["Main", "Main B", "Phones 1", "Phones 2", "Phones
 const CR_MENU = ["Main Out", "Main Out B", "Phones 1", "Phones 2", "Phones 3", "Phones 4"];
 const CR_ORDER = [2, 3, 4, 5, 1, 0];
 const CR_MAIN_B = 1, bPair = () => crOut()[CR_MAIN] >= 0 && crOut()[CR_MAIN_B] >= 0;
+const activeMain = () => S.mon.speaker_b && bPair() ? crOut()[CR_MAIN_B] : crOut()[CR_MAIN] ?? -1;
 const cueHeardOn = () => !S.mon || S.mon.cue < 0 ? -1
   : S.mon.cue_to === CR_MAIN && bPair() && S.mon.speaker_b ? CR_MAIN_B : S.mon.cue_to;              /* left to right: Phones 1-4, Main B, Main */
 const crOut = () => (S && S.mon ? S.mon.out : []);
@@ -528,53 +543,77 @@ function sendStrip(row, src) {
 function crSection() {
   const sec = el("div", "cr");
   sec.appendChild(el("div", "crtitle", "Control Room"));
-  const body = el("div", "crbody");
+  const body = el("div", "crbody"), mainBox = el("div", "crmain");
   for (const r of CR_ORDER) {
+    const dest = r === CR_MAIN || r === CR_MAIN_B ? mainBox : body;
     const first = crOut()[r] ?? -1;
     if (first < 0) {                                     /* Main with no output: an empty place */
-      if (r === CR_MAIN) body.appendChild(el("div", "strip pair empty",
+      if (r === CR_MAIN) dest.appendChild(el("div", "strip pair empty",
         `<div class="name"><small>&nbsp;</small><b>${CR_NAMES[r]}</b><i>&nbsp;</i></div><div class="none">No output<br>assigned</div>`));
       continue;
     }
     const s = outStrip({ first, n: 2 }, { role: r, label: CR_NAMES[r], first });
     if (bPair() && (r === CR_MAIN || r === CR_MAIN_B)) {
       const live = (r === CR_MAIN_B) === !!S.mon.speaker_b;
-      s.el.classList.add(live ? "live" : "idle");
+      if (!live) s.el.classList.add("idle");
       s.el.title = live ? "Playing the Main mix" : "Silent: Speaker B switches between Main and Main B";
     }
     if (r === cueHeardOn()) {
       s.el.classList.add("cuetgt");
       s.el.title = "Playing the cued output instead of its mix";
     }
-    strips.push(s); body.appendChild(s.el);
+    strips.push(s); dest.appendChild(s.el);
   }
-  const col = el("div", "crbtns");
+  const col = el("div", "crbtns"), grp = el("div", "crmaingrp");
+  col.appendChild(grp); body.appendChild(mainBox); body.appendChild(col);
+  let into = grp;
   for (const it of [["Dim", "Lower Main by the Dim amount"], ["Recall", "Set Main to the stored listening level"],
                     ["Speaker B", "Play the Main mix on Main B instead"], ["Mono", "Main in mono, (L+R)/2"], null,
-                    ["Ext. In", "Play the external input on Main instead of the mix"],
-                    ["Talkback", "Talkback mic to the outputs with TB on, the rest lowered there"], null,
+                    ["Ext. In", "Play the external input on Main instead of the mix"], "split",
+                    ["Talkback", "Talkback mic to the outputs with TB on, the rest lowered there"],
                     ["Assign", "Choose which outputs are Main, Main B and Phones"]]) {
-    if (!it) { col.appendChild(el("hr")); continue; }     /* null: separator line */
+    if (!it) { into.appendChild(el("hr")); continue; }    /* null: separator line */
+    if (it === "split") { into = col; continue; }          /* end of the Main group */
     const [t, title] = it;
     if (t === "Assign") {
-      const b = chip("Assign ▾", title); b.onclick = () => assignMenu(b); col.appendChild(b); continue;
+      const b = chip("Assign ▾", title); b.style.marginTop = "auto"; b.onclick = () => assignMenu(b); into.appendChild(b); continue;
     }
     if (t === "Talkback") {
       const ok = S.mon.tb_input >= 0;
       const b = chip(t, ok ? title : "Choose the talkback input in the Control Room panel first", "talkbtn");
       b.disabled = !ok; b.classList.toggle("on", !!S.mon.talkback);
       b.onclick = () => send({ t: "assign", talkback: !S.mon.talkback });
-      col.appendChild(b); continue;
+      into.appendChild(b); continue;
+    }
+    if (t === "Mono") {
+      const ok = crOut()[CR_MAIN] >= 0;
+      const b = chip(t, ok ? title : "Assign Main first", "monobtn");
+      b.disabled = !ok; b.classList.toggle("on", !!S.mon.mono);
+      b.onclick = () => send({ t: "assign", mono: !S.mon.mono });
+      into.appendChild(b); continue;
+    }
+    if (t === "Dim" || t === "Recall") {
+      const ok = crOut()[CR_MAIN] >= 0;
+      const b = chip(t, ok ? title : "Assign Main first", t === "Dim" ? "dimbtn" : "");
+      b.disabled = !ok;
+      if (t === "Dim") {
+        b.classList.toggle("on", !!S.mon.dim);
+        b.onclick = () => send({ t: "assign", dim: !S.mon.dim });
+      } else {
+        b.title = ok ? `Set Main to the recall level (${dbText(S.mon.recall)} dB)` : b.title;
+        b.onclick = () => send({ t: "assign", recall: true });
+      }
+      into.appendChild(b); continue;
     }
     if (t === "Speaker B") {
       const b = chip(t, bPair() ? title : "Assign Main and Main B first");
       b.disabled = !bPair(); b.classList.toggle("on", !!(S.mon && S.mon.speaker_b));
       b.onclick = () => send({ t: "assign", speaker_b: !S.mon.speaker_b });
-      col.appendChild(b); continue;
+      into.appendChild(b); continue;
     }
-    const b = chip(t, title + " (not available yet)"); b.disabled = true; col.appendChild(b);
+    const b = chip(t, title + " (not available yet)"); b.disabled = true; into.appendChild(b);
   }
-  body.appendChild(col); sec.appendChild(body);
+  sec.appendChild(body);
   return sec;
 }
 
@@ -626,7 +665,7 @@ function assignMenu(btn) {
     }
     return items;
   };
-  const cueSub = () => [0, 2, 3, 4, 5].map(r => ({ label: CR_MENU[r], cur: S.mon.cue_to === r,
+  const cueSub = () => [0, 2, 3, 4, 5].filter(r => r === CR_MAIN || crOut()[r] >= 0).map(r => ({ label: CR_MENU[r], cur: S.mon.cue_to === r,
                                                   pick: () => send({ t: "assign", cue_to: r }) }));
   const items = CR_MENU.map((label, r) => ({ label, sub: roleSub(r) }));
   items.push({ label: "Cue/PFL to", sub: cueSub });
@@ -682,6 +721,15 @@ function outStrip(out, role) {
   tb.onclick = () => send({ t: "assign", tb_out: out.first, tb_n: out.n, tb_on: !tbOn });
   const row2 = el("div", "btns2"); row2.append(tb, cue);
   e.appendChild(row2);
+  const cueHere = role && role.role === cueHeardOn(), isMain = role && out.first === activeMain();
+  if (cueHere || (isMain && (S.mon.dim || S.mon.mono))) {
+    const badges = el("div", "mainbadges");
+    if (cueHere) badges.appendChild(Object.assign(el("span", "cue", "CUE"), { title: "Playing the cued output instead of its mix" }));
+    if (isMain && S.mon.dim) badges.appendChild(Object.assign(el("span", "", "DIM"),
+      { title: S.mon.dim_db >= 99 ? "Dim: Main muted" : `Dim: Main lowered by ${S.mon.dim_db} dB` }));
+    if (isMain && S.mon.mono) badges.appendChild(Object.assign(el("span", "mono", "MONO"), { title: "Mono: Main plays (L+R)/2" }));
+    e.appendChild(badges);
+  }
   function refresh(sel) {
     const g = gain(ROW_OUT, out.first, 0);
     fader.set(g); db.textContent = dbText(g);
@@ -841,6 +889,37 @@ function buildSettings() {
 
   /* Settings and mixer together, as TotalMix stores them. Click twice
      (within 3 s) instead of a dialog: a stray click does nothing. */
+  b = card("Dim", "wide", "#crgrid");
+  {
+    const l = el("div", "line"), s = el("select");
+    for (const db of [6, 10, 15, 20, 30, 40, 60, 99])
+      s.appendChild(Object.assign(el("option", "", db >= 99 ? "−∞ dB" : `−${db} dB`), { value: db }));
+    s.onchange = () => send({ t: "assign", dim_db: +s.value });
+    refreshers.push(() => { s.value = S.mon.dim_db; });
+    l.append(el("span", "", "Amount"), s); b.appendChild(l);
+    b.appendChild(el("div", "sub", "Lowers Main while Dim is on."));
+  }
+
+  b = card("Recall", "wide", "#crgrid");
+  {
+    const l = el("div", "line"), r = el("select"), presets = [0, -3, -6, -10, -15, -20, -25, -30, -40];
+    r.onchange = () => send({ t: "assign", recall_gain: +r.value });
+    const use = el("button", "btn", "Store");
+    use.title = "Store the current Main fader level as the recall level";
+    use.style.whiteSpace = "nowrap"; r.style.minWidth = "0";
+    use.onclick = () => { const m = activeMain(); if (m >= 0) send({ t: "assign", recall_gain: gain(ROW_OUT, m, 0) }); };
+    refreshers.push(() => {
+      r.innerHTML = "";
+      const vals = presets.map(dbToGain);
+      if (!vals.includes(S.mon.recall)) vals.unshift(S.mon.recall);
+      for (const g of vals) r.appendChild(Object.assign(el("option", "", dbText(g) + " dB"), { value: g }));
+      r.value = S.mon.recall;
+      use.disabled = activeMain() < 0;
+    });
+    l.append(el("span", "", "Level"), r, use); b.appendChild(l);
+    b.appendChild(el("div", "sub", "Sets the Main fader to this level and switches Dim off."));
+  }
+
   b = card("Talkback", "wide", "#crgrid");
   {
     const l = el("div", "line"), s = el("select");

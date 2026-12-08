@@ -93,6 +93,48 @@ void ff800_monitor_default(struct ff800_monitor *mon)
     mon->tb_input = -1;
     mon->tb_dim = 20;
     mon->talkback = false;
+    mon->dim = false;
+    mon->dim_db = 20;
+    mon->recall = ff800_db_to_gain(-20.0);
+    mon->mono = false;
+}
+
+int ff800_monitor_mono(struct ff800_monitor *mon, bool on)
+{
+    if (on && mon->out[FF800_CR_MAIN] < 0)
+        return -EINVAL;
+    mon->mono = on;
+    return 0;
+}
+
+int ff800_monitor_main(const struct ff800_monitor *mon)
+{
+    const int b = mon->out[FF800_CR_MAIN_B];
+    return mon->speaker_b && b >= 0 && mon->out[FF800_CR_MAIN] >= 0 ? b : mon->out[FF800_CR_MAIN];
+}
+
+int ff800_monitor_dim(struct ff800_monitor *mon, bool on)
+{
+    if (on && mon->out[FF800_CR_MAIN] < 0)
+        return -EINVAL;
+    mon->dim = on;
+    return 0;
+}
+
+int ff800_monitor_dim_db(struct ff800_monitor *mon, int db)
+{
+    if (db < 0 || db > 99)
+        return -EINVAL;
+    mon->dim_db = db;
+    return 0;
+}
+
+int ff800_monitor_recall(struct ff800_monitor *mon, int32_t gain)
+{
+    if (gain < 0 || gain > FF800_GAIN_MAX)
+        return -EINVAL;
+    mon->recall = gain;
+    return 0;
 }
 
 static bool cue_on_target(const struct ff800_monitor *mon, int out, int n)
@@ -115,6 +157,12 @@ int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
     mon->out[role] = out;
     if (mon->out[FF800_CR_MAIN] < 0 || mon->out[FF800_CR_MAIN_B] < 0)
         mon->speaker_b = false;
+    if (mon->out[FF800_CR_MAIN] < 0)
+        mon->dim = mon->mono = false;
+    if (mon->out[mon->cue_to] < 0 && mon->cue_to != FF800_CR_MAIN) {
+        mon->cue_to = FF800_CR_MAIN;
+        mon->cue = -1;
+    }
     if (mon->cue >= 0 && cue_on_target(mon, mon->cue, mon->cue_n))
         mon->cue = -1;
     return 0;
@@ -170,7 +218,7 @@ int ff800_monitor_speaker_b(struct ff800_monitor *mon, bool on)
 
 int ff800_monitor_cue_to(struct ff800_monitor *mon, int role)
 {
-    if (role != FF800_CR_MAIN && (role < FF800_CR_PHONES1 || role > FF800_CR_PHONES4))
+    if (role != FF800_CR_MAIN && (role < FF800_CR_PHONES1 || role > FF800_CR_PHONES4 || mon->out[role] < 0))
         return -EINVAL;
     mon->cue_to = role;
     if (mon->cue >= 0 && cue_on_target(mon, mon->cue, mon->cue_n))
@@ -209,6 +257,10 @@ int ff800_state_save(const char *path, const struct ff800_config *c, const struc
     fprintf(f, "cr_tb_outputs %ld\n", tb);
     fprintf(f, "cr_tb_input %d\n", mon->tb_input);
     fprintf(f, "cr_tb_dim %d\n", mon->tb_dim);
+    fprintf(f, "cr_dim %d\n", mon->dim);
+    fprintf(f, "cr_dim_db %d\n", mon->dim_db);
+    fprintf(f, "cr_recall %d\n", mon->recall);
+    fprintf(f, "cr_mono %d\n", mon->mono);
     for (int dst = 0; dst < FF800_NCH; dst++)
         for (int src = 0; src < FF800_NCH; src++)
             fprintf(f, "input %d %d %d %u\n", dst, src,
@@ -238,7 +290,8 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
     ff800_config_default(c);
     ff800_mixer_default(m);
     ff800_monitor_default(mon);
-    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN, spk_b = 0, tb_in = -1, tb_dim = 20;
+    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN, spk_b = 0, tb_in = -1, tb_dim = 20, dim = 0, dim_db = 20, mono = 0;
+    long recall = -1;
     long tb = -1;
     for (int i = 0; i < FF800_CR_NROLES; i++)
         cr[i] = -1;
@@ -277,6 +330,14 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
                 tb_in = (int)v;
             if (!strcmp(key, "cr_tb_dim"))
                 tb_dim = (int)v;
+            if (!strcmp(key, "cr_dim"))
+                dim = v != 0;
+            if (!strcmp(key, "cr_dim_db"))
+                dim_db = (int)v;
+            if (!strcmp(key, "cr_recall"))
+                recall = v;
+            if (!strcmp(key, "cr_mono"))
+                mono = v != 0;
             for (int i = 0; i < FF800_CR_NROLES; i++)
                 if (!strcmp(key, cr_keys[i]))
                     cr[i] = (int)v;
@@ -302,6 +363,11 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
             mon->tb_out[i] = (tb >> i) & 1;
     ff800_monitor_tb_input(mon, tb_in);
     ff800_monitor_tb_dim(mon, tb_dim);
+    ff800_monitor_dim_db(mon, dim_db);
+    ff800_monitor_dim(mon, dim);
+    ff800_monitor_mono(mon, mono);
+    if (recall >= 0)
+        ff800_monitor_recall(mon, (int32_t)recall);
     return 0;
 }
 

@@ -397,6 +397,9 @@ static int write_elem(struct ff800 *d, int kind, int src, int dst)
     const struct ff800_monitor *mon = d->mon;
     if (kind != FF800_MIX_OUTPUT) {
         int32_t v = send_value(d, kind, src, dst, true);
+        const int m = mon && mon->mono ? ff800_monitor_main(mon) : -1;
+        if (in_pair(dst, m))
+            v = (send_value(d, kind, src, m, true) + send_value(d, kind, src, m + 1, true)) / 2;
         if (mon && mon->tb_input >= 0) {
             const bool talking = mon->talkback && mon->tb_out[dst];
             if (kind == FF800_MIX_INPUT && src == mon->tb_input)       /* the mic: only on TB outputs while talking */
@@ -410,7 +413,10 @@ static int write_elem(struct ff800 *d, int kind, int src, int dst)
     uint8_t *f;
     elem_ptrs(&d->mix, kind, src, dst, &g, &f);
     const bool silent = has_b(mon) && in_pair(src, mon->out[mon->speaker_b ? FF800_CR_MAIN : FF800_CR_MAIN_B]);
-    return fw_write1(&d->fw, mixer_addr(kind, src, dst), silent ? 0 : (uint32_t)hw_value(*g, *f));
+    int32_t v = silent ? 0 : hw_value(*g, *f);
+    if (mon && mon->dim && in_pair(src, ff800_monitor_main(mon)))
+        v = mon->dim_db >= 99 ? 0 : (int32_t)lround(v * pow(10.0, -mon->dim_db / 20.0));
+    return fw_write1(&d->fw, mixer_addr(kind, src, dst), (uint32_t)v);
 }
 
 static int write_sends(struct ff800 *d, int ch)

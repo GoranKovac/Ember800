@@ -186,6 +186,10 @@ struct ff800_monitor {
     int tb_input;                  /* talkback mic input channel, -1 none */
     int tb_dim;                    /* dB the rest is lowered by while talking; >= 99: silent */
     bool talkback;                 /* the button; not saved */
+    bool dim;                      /* Main lowered by dim_db */
+    int dim_db;                    /* >= 99: silent */
+    int32_t recall;                /* Main fader level set by Recall */
+    bool mono;                     /* Main plays (L+R)/2 on both sides */
 };
 
 void ff800_monitor_default(struct ff800_monitor *mon);
@@ -197,6 +201,11 @@ int  ff800_monitor_cue(struct ff800_monitor *mon, int out, int n);  /* -1: off; 
 int  ff800_monitor_talkback(struct ff800_monitor *mon, bool on);    /* -EINVAL without a talkback input */
 int  ff800_monitor_tb_input(struct ff800_monitor *mon, int ch);     /* -1: none */
 int  ff800_monitor_tb_dim(struct ff800_monitor *mon, int db);       /* 0..99 */
+int  ff800_monitor_main(const struct ff800_monitor *mon);           /* the Main pair playing: Main or Main B; -1 none */
+int  ff800_monitor_dim(struct ff800_monitor *mon, bool on);         /* -EINVAL without Main */
+int  ff800_monitor_dim_db(struct ff800_monitor *mon, int db);       /* 0..99 */
+int  ff800_monitor_recall(struct ff800_monitor *mon, int32_t gain);
+int  ff800_monitor_mono(struct ff800_monitor *mon, bool on);        /* -EINVAL without Main */
 
 /* --- state file ---------------------------------------------------------- */
 /* Default path: $XDG_CONFIG_HOME/ember800/state (or ~/.config/ember800/state). */
