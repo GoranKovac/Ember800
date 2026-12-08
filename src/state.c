@@ -97,6 +97,35 @@ void ff800_monitor_default(struct ff800_monitor *mon)
     mon->dim_db = 20;
     mon->recall = ff800_db_to_gain(-20.0);
     mon->mono = false;
+    mon->ext_in = -1;
+    mon->ext_gain = FF800_GAIN_0DB;
+    mon->ext = false;
+}
+
+int ff800_monitor_ext(struct ff800_monitor *mon, bool on)
+{
+    if (on && (mon->out[FF800_CR_MAIN] < 0 || mon->ext_in < 0))
+        return -EINVAL;
+    mon->ext = on;
+    return 0;
+}
+
+int ff800_monitor_ext_in(struct ff800_monitor *mon, int ch)
+{
+    if (ch != -1 && (ch < 0 || ch >= FF800_NCH - 1 || ch % 2))
+        return -EINVAL;
+    mon->ext_in = ch;
+    if (ch < 0)
+        mon->ext = false;
+    return 0;
+}
+
+int ff800_monitor_ext_gain(struct ff800_monitor *mon, int32_t gain)
+{
+    if (gain < 0 || gain > FF800_GAIN_MAX)
+        return -EINVAL;
+    mon->ext_gain = gain;
+    return 0;
 }
 
 int ff800_monitor_mono(struct ff800_monitor *mon, bool on)
@@ -158,7 +187,7 @@ int ff800_monitor_assign(struct ff800_monitor *mon, int role, int out)
     if (mon->out[FF800_CR_MAIN] < 0 || mon->out[FF800_CR_MAIN_B] < 0)
         mon->speaker_b = false;
     if (mon->out[FF800_CR_MAIN] < 0)
-        mon->dim = mon->mono = false;
+        mon->dim = mon->mono = mon->ext = false;
     if (mon->out[mon->cue_to] < 0 && mon->cue_to != FF800_CR_MAIN) {
         mon->cue_to = FF800_CR_MAIN;
         mon->cue = -1;
@@ -261,6 +290,9 @@ int ff800_state_save(const char *path, const struct ff800_config *c, const struc
     fprintf(f, "cr_dim_db %d\n", mon->dim_db);
     fprintf(f, "cr_recall %d\n", mon->recall);
     fprintf(f, "cr_mono %d\n", mon->mono);
+    fprintf(f, "cr_ext_in %d\n", mon->ext_in);
+    fprintf(f, "cr_ext_gain %d\n", mon->ext_gain);
+    fprintf(f, "cr_ext %d\n", mon->ext);
     for (int dst = 0; dst < FF800_NCH; dst++)
         for (int src = 0; src < FF800_NCH; src++)
             fprintf(f, "input %d %d %d %u\n", dst, src,
@@ -290,8 +322,8 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
     ff800_config_default(c);
     ff800_mixer_default(m);
     ff800_monitor_default(mon);
-    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN, spk_b = 0, tb_in = -1, tb_dim = 20, dim = 0, dim_db = 20, mono = 0;
-    long recall = -1;
+    int cr[FF800_CR_NROLES], cue = FF800_CR_MAIN, spk_b = 0, tb_in = -1, tb_dim = 20, dim = 0, dim_db = 20, mono = 0, ext_in = -1, ext = 0;
+    long recall = -1, ext_gain = -1;
     long tb = -1;
     for (int i = 0; i < FF800_CR_NROLES; i++)
         cr[i] = -1;
@@ -338,6 +370,12 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
                 recall = v;
             if (!strcmp(key, "cr_mono"))
                 mono = v != 0;
+            if (!strcmp(key, "cr_ext_in"))
+                ext_in = (int)v;
+            if (!strcmp(key, "cr_ext_gain"))
+                ext_gain = v;
+            if (!strcmp(key, "cr_ext"))
+                ext = v != 0;
             for (int i = 0; i < FF800_CR_NROLES; i++)
                 if (!strcmp(key, cr_keys[i]))
                     cr[i] = (int)v;
@@ -366,6 +404,10 @@ int ff800_state_load(const char *path, struct ff800_config *c, struct ff800_mixe
     ff800_monitor_dim_db(mon, dim_db);
     ff800_monitor_dim(mon, dim);
     ff800_monitor_mono(mon, mono);
+    ff800_monitor_ext_in(mon, ext_in);
+    ff800_monitor_ext(mon, ext);
+    if (ext_gain >= 0)
+        ff800_monitor_ext_gain(mon, (int32_t)ext_gain);
     if (recall >= 0)
         ff800_monitor_recall(mon, (int32_t)recall);
     return 0;

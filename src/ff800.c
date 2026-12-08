@@ -388,6 +388,8 @@ static int32_t send_value(struct ff800 *d, int kind, int src, int ch, bool cue)
         const int64_t v = (int64_t)send_value(d, kind, src, c, false) * fader / FF800_GAIN_0DB;
         return (int32_t)(v > FF800_GAIN_MAX ? FF800_GAIN_MAX : v < -FF800_GAIN_MAX ? -FF800_GAIN_MAX : v);
     }
+    if (mon && mon->ext && in_pair(ch, mon->out[FF800_CR_MAIN]))            /* Ext. In replaces the Main mix */
+        return kind == FF800_MIX_INPUT && src == mon->ext_in + (ch - mon->out[FF800_CR_MAIN]) ? mon->ext_gain : 0;
     elem_ptrs(&d->mix, kind, src, ch, &g, &f);
     return hw_value(*g, *f);
 }

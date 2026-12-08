@@ -190,6 +190,9 @@ struct ff800_monitor {
     int dim_db;                    /* >= 99: silent */
     int32_t recall;                /* Main fader level set by Recall */
     bool mono;                     /* Main plays (L+R)/2 on both sides */
+    int ext_in;                    /* first input of the External Input pair, -1 none */
+    int32_t ext_gain;
+    bool ext;                      /* Main plays ext_in instead of its mix */
 };
 
 void ff800_monitor_default(struct ff800_monitor *mon);
@@ -206,6 +209,9 @@ int  ff800_monitor_dim(struct ff800_monitor *mon, bool on);         /* -EINVAL w
 int  ff800_monitor_dim_db(struct ff800_monitor *mon, int db);       /* 0..99 */
 int  ff800_monitor_recall(struct ff800_monitor *mon, int32_t gain);
 int  ff800_monitor_mono(struct ff800_monitor *mon, bool on);        /* -EINVAL without Main */
+int  ff800_monitor_ext(struct ff800_monitor *mon, bool on);         /* -EINVAL without Main or ext_in */
+int  ff800_monitor_ext_in(struct ff800_monitor *mon, int ch);       /* first of a pair; -1: none */
+int  ff800_monitor_ext_gain(struct ff800_monitor *mon, int32_t gain);
 
 /* --- state file ---------------------------------------------------------- */
 /* Default path: $XDG_CONFIG_HOME/ember800/state (or ~/.config/ember800/state). */
