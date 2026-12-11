@@ -573,6 +573,64 @@ static bool host_ok(const struct net_request *r)
     return false;
 }
 
+static void put_control(struct sbuf *b)
+{
+    sb_addf(b, "{\"talkback\":%s,\"dim\":%s,\"mono\":%s,\"ext\":%s,\"speaker-b\":%s}\n",
+            mon.talkback ? "true" : "false", mon.dim ? "true" : "false", mon.mono ? "true" : "false",
+            mon.ext ? "true" : "false", mon.speaker_b ? "true" : "false");
+}
+
+static void http_control(struct net_client *c, const struct net_request *r)
+{
+    static const struct { const char *name, *key; } acts[] = {
+        { "talkback", "talkback" }, { "dim", "dim" }, { "mono", "mono" }, { "ext", "ext" },
+        { "speaker-b", "speaker_b" }, { "recall", "recall" },
+    };
+    const char *p = r->path + 8;               /* after "/control" */
+    if (*p && *p != '/') { net_http_reply(c, 404, "text/plain", "not found\n", 10); return; }
+    if (*p == '/') p++;
+    if (*p && !r->post) {
+        static const char msg[] = "use POST to change; GET /control reads\n";
+        net_http_reply(c, 405, "text/plain", msg, sizeof msg - 1);
+        return;
+    }
+    if (*p) {
+        const size_t n = strcspn(p, "/");
+        const char *op = p[n] == '/' ? p + n + 1 : "toggle";
+        int a = -1;
+        for (int i = 0; i < (int)(sizeof acts / sizeof acts[0]); i++)
+            if (strlen(acts[i].name) == n && !strncmp(p, acts[i].name, n)) a = i;
+        if (a < 0) {
+            static const char msg[] = "unknown action: talkback, dim, mono, ext, speaker-b, recall\n";
+            net_http_reply(c, 404, "text/plain", msg, sizeof msg - 1);
+            return;
+        }
+        const bool cur[] = { mon.talkback, mon.dim, mon.mono, mon.ext, mon.speaker_b, false };
+        bool want;
+        if (!strcmp(op, "on")) want = true;
+        else if (!strcmp(op, "off")) want = false;
+        else if (!strcmp(op, "toggle")) want = !cur[a];
+        else { net_http_reply(c, 400, "text/plain", "on, off or toggle\n", 18); return; }
+        if (!strcmp(acts[a].name, "recall")) want = true;
+        char text[96];
+        snprintf(text, sizeof text, "{\"t\":\"assign\",\"%s\":%s}", acts[a].key, want ? "true" : "false");
+        struct json_tok toks[8];
+        struct json j;
+        if (json_parse(&j, text, strlen(text), toks, 8)) msg_assign(&j);
+        const bool now[] = { mon.talkback, mon.dim, mon.mono, mon.ext, mon.speaker_b, true };
+        if (now[a] != want) {
+            static const char msg[] = "refused: not set up (assign Main / Main B, or choose the input in the Control Room panel)\n";
+            net_http_reply(c, 409, "text/plain", msg, sizeof msg - 1);
+            return;
+        }
+    }
+    struct sbuf b = { 0 };
+    put_control(&b);
+    if (b.failed || !b.p) net_http_reply(c, 500, "text/plain", "error\n", 6);
+    else net_http_reply(c, 200, "application/json", b.p, b.len);
+    sb_free(&b);
+}
+
 static void on_http(struct net_client *c, const struct net_request *r, void *user)
 {
     (void)user;
@@ -595,6 +653,18 @@ static void on_http(struct net_client *c, const struct net_request *r, void *use
         if (b.failed || !b.p) net_http_reply(c, 500, "text/plain", "error\n", 6);
         else net_http_reply(c, 200, "application/json", b.p, b.len);
         sb_free(&b);
+        return;
+    }
+    if (!strncmp(r->path, "/control", 8)) {   /* hotkeys: curl, ember800ctl cr */
+        if (!token_ok(r->query) || !origin_ok(r)) {
+            net_http_reply(c, 403, "text/plain", "forbidden\n", 10);
+            return;
+        }
+        http_control(c, r);
+        return;
+    }
+    if (r->post) {
+        net_http_reply(c, 405, "text/plain", "method not allowed\n", 19);
         return;
     }
     if (strcmp(r->path, "/") != 0 && strcmp(r->path, "/index.html") != 0) {
