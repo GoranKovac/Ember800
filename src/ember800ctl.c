@@ -10,6 +10,11 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
 
 static const char *usage_text =
 "usage: ember800ctl [-d /dev/fwN] <command> [args]\n"
@@ -46,7 +51,12 @@ static const char *usage_text =
 "  mute in|play <src> <dst> on|off\n"
 "  mute out <ch> on|off\n"
 "  invert in|play <src> <dst> on|off\n"
-"  loopback <ch> on|off            record output <ch> instead of input <ch>\n";
+"  loopback <ch> on|off            record output <ch> instead of input <ch>\n"
+"\n"
+"control room (through the running ember800d, for hotkeys):\n"
+"  cr                             show talkback, dim, mono, ext, speaker-b\n"
+"  cr <action> [on|off|toggle]    talkback, dim, mono, ext, speaker-b, recall;\n"
+"                                 default toggle\n";
 
 static struct ff800 dev;
 static struct ff800_monitor mon;
@@ -468,6 +478,82 @@ static void cmd_flag(uint8_t flag, int argc, char **argv)
     save_state();
 }
 
+static void service_addr(int *port, char *token, size_t tlen)
+{
+    char dir[900], path[1024], line[512];
+    const char *x = getenv("XDG_CONFIG_HOME");
+    if (x && *x) snprintf(dir, sizeof dir, "%s/ember800", x);
+    else snprintf(dir, sizeof dir, "%s/.config/ember800", getenv("HOME") ? getenv("HOME") : ".");
+    *port = 8800;
+    token[0] = 0;
+    snprintf(path, sizeof path, "%s/ember800d.env", dir);
+    FILE *f = fopen(path, "r");
+    if (f) {
+        while (fgets(line, sizeof line, f)) {
+            char *l = strstr(line, "-l");
+            if (!l) continue;
+            l += 2;
+            while (*l == ' ') l++;
+            l[strcspn(l, " \t\r\n\"'")] = 0;
+            const char *c = l[0] == '[' ? strstr(l, "]:") : strrchr(l, ':');
+            if (c) *port = atoi(c + (l[0] == '[' ? 2 : 1));
+        }
+        fclose(f);
+    }
+    if (*port <= 0 || *port > 65535) *port = 8800;
+    snprintf(path, sizeof path, "%s/token", dir);
+    if ((f = fopen(path, "r"))) {
+        if (fgets(token, (int)tlen, f)) token[strcspn(token, "\r\n \t")] = 0;
+        fclose(f);
+    }
+}
+
+/* Control Room through the running ember800d (POST /control/<action>[/on|off|toggle], GET /control):
+ *   ember800ctl cr                   current state
+ *   ember800ctl cr dim               toggle Dim
+ *   ember800ctl cr mono on
+ *   ember800ctl cr mono off
+ *   ember800ctl cr speaker-b         Main <-> Main B
+ *   ember800ctl cr recall            Main fader to the recall level, Dim off
+ *   ember800ctl cr talkback          needs a talkback input (Control Room panel)
+ *   ember800ctl cr ext               needs an external input pair (Control Room panel)
+ *   curl -X POST 127.0.0.1:8800/control/dim/toggle
+ * Hyprland hotkey (hyprland.lua; hyprland.conf: bind = SUPER, D, exec, ~/opt/Ember800/ember800ctl cr dim):
+ *   hl.bind(mainMod .. " + D", hl.dsp.exec_cmd(os.getenv("HOME") .. "/opt/Ember800/ember800ctl cr dim"))
+ */
+static int cmd_cr(int argc, char **argv)
+{
+    int port;
+    char token[128], req[512], buf[2048];
+    service_addr(&port, token, sizeof token);
+    char path[128] = "/control";
+    if (argc > 0)
+        snprintf(path, sizeof path, "/control/%s/%s", argv[0], argc > 1 ? argv[1] : "toggle");
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    struct timeval tv = { 2, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port) };
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+        fprintf(stderr, "ember800ctl: ember800d is not running (port %d)\n", port);
+        return 1;
+    }
+    int n = snprintf(req, sizeof req, "%s %s%s%s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                     argc > 0 ? "POST" : "GET", path, token[0] ? "?token=" : "", token, port);
+    if (write(fd, req, (size_t)n) != n) { close(fd); return 1; }
+    size_t got = 0;
+    ssize_t r;
+    while (got + 1 < sizeof buf && (r = read(fd, buf + got, sizeof buf - 1 - got)) > 0) got += (size_t)r;
+    close(fd);
+    buf[got] = 0;
+    const char *body = strstr(buf, "\r\n\r\n");
+    body = body ? body + 4 : "";
+    const bool ok = !strncmp(buf, "HTTP/1.1 200", 12);
+    fputs(body, ok ? stdout : stderr);
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     int i = 1;
@@ -482,6 +568,9 @@ int main(int argc, char **argv)
     const char *cmd = argv[i++];
     int rest = argc - i;
     char **args = argv + i;
+
+    if (!strcmp(cmd, "cr"))
+        return cmd_cr(rest, args);
 
     /* Anything that writes to the unit: not while ember800d drives it (the two
      * would overwrite each other, and ember800d its state file over ours) */

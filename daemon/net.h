@@ -21,6 +21,7 @@ struct net_request {
     const char *host;      /* Host header, or "" */
     const char *origin;    /* Origin header, or "" */
     bool websocket;        /* Upgrade: websocket with a key */
+    bool post;             /* POST instead of GET; the body is not read */
 };
 
 struct net_callbacks {

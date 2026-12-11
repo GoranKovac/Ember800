@@ -263,7 +263,8 @@ static void queue(struct net_client *c, const void *data, size_t n)
 
 void net_http_reply(struct net_client *c, int status, const char *type, const void *body, size_t len)
 {
-    const char *text = status == 200 ? "OK" : status == 403 ? "Forbidden" : status == 404 ? "Not Found" : "Bad Request";
+    const char *text = status == 200 ? "OK" : status == 403 ? "Forbidden" : status == 404 ? "Not Found"
+                     : status == 405 ? "Method Not Allowed" : status == 409 ? "Conflict" : "Bad Request";
     char head[512];
     int n = snprintf(head, sizeof head,
                      "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
@@ -364,7 +365,7 @@ static bool contains_token(const char *list, const char *tok)
 static void handle_request(struct net_client *c, char *head)
 {
     char method[8] = "", target[1024] = "";
-    if (sscanf(head, "%7s %1023s", method, target) != 2 || strcmp(method, "GET") != 0) {
+    if (sscanf(head, "%7s %1023s", method, target) != 2 || (strcmp(method, "GET") != 0 && strcmp(method, "POST") != 0)) {
         net_http_reply(c, 400, "text/plain", "bad request\n", 12);
         return;
     }
@@ -380,6 +381,7 @@ static void handle_request(struct net_client *c, char *head)
     if (q) *q++ = 0;
     struct net_request r = {
         .path = target, .query = q ? q : "", .host = host, .origin = origin,
+        .post = strcmp(method, "POST") == 0,
         .websocket = strcasecmp(upgrade, "websocket") == 0 && contains_token(connection, "upgrade") && key[0],
     };
 
