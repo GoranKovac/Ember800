@@ -1,7 +1,13 @@
 [Unit]
 Description=Ember800 — web mixer for the RME Fireface 800
+# Start PipeWire only after ember800d has written its state to the unit
+# (it reports ready then): the sound driver opening the card during those
+# writes can fail, and WirePlumber does not retry.
+Before=pipewire.service wireplumber.service
 
 [Service]
+Type=notify
+TimeoutStartSec=30
 # Options (listen address, token): ~/.config/ember800/ember800d.env, e.g.
 #   EMBER800D_ARGS=-l 0.0.0.0:8800
 EnvironmentFile=-%h/.config/ember800/ember800d.env

@@ -28,9 +28,11 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/random.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/un.h>
 
 /* Generated from web/ by tools/bin2c (meson) */
 extern const unsigned char ff800_web_index[];
@@ -224,6 +226,27 @@ static bool dev_ok(int r)
 }
 
 static int open_err;         /* last ff800_open result, for the hint below */
+
+/* systemd readiness (Type=notify) without libsystemd: one datagram to
+ * $NOTIFY_SOCKET. Sent once the first attempt to reach the unit is over
+ * - state applied or no Fireface - so PipeWire, ordered after us, never
+ * opens the card while we are still writing to it. */
+static void notify_ready(void)
+{
+    const char *p = getenv("NOTIFY_SOCKET");
+    if (!p || (p[0] != '/' && p[0] != '@')) return;
+    struct sockaddr_un a = { .sun_family = AF_UNIX };
+    size_t n = strlen(p);
+    if (n >= sizeof a.sun_path) return;
+    memcpy(a.sun_path, p, n);
+    if (a.sun_path[0] == '@') a.sun_path[0] = 0;         /* abstract socket */
+    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return;
+    static const char msg[] = "READY=1";
+    sendto(fd, msg, sizeof msg - 1, MSG_NOSIGNAL, (struct sockaddr *)&a,
+           (socklen_t)(offsetof(struct sockaddr_un, sun_path) + n));
+    close(fd);
+}
 
 static void try_connect(void)
 {
@@ -691,6 +714,7 @@ int main(int argc, char **argv)
     if (!connected && open_err == -EACCES)
         logf_("no access to /dev/fw*: is this user in the audio group (log out and in after adding)?\n"
               "  If it is, switch the Fireface off and on: the device node is recreated with the right permissions");
+    notify_ready();
 
     while (!quit) {
         const long long now = now_ms();

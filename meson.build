@@ -3,7 +3,7 @@
 project(
     'ember800',
     'c',
-    version: '1.2.0',
+    version: '1.2.1',
     meson_version: '>= 1.1.0',
     default_options: [
         'warning_level=2',
