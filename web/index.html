@@ -70,6 +70,7 @@ main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 .tbbadge.talk { background: var(--ok); color: #1e1e1e; }
 .srcbadges { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; pointer-events: none; }
 .srcbadges .tbbadge { position: static; transform: none; }
+.tbbadge.lb { background: var(--err); color: #fff; }
 .tbbadge.ext { background: var(--ext-idle); color: #fff; }
 .tbbadge.ext.on { background: var(--ext-on); color: #1e1e1e; }
 .name { width: 100%; border: 0; background: none; border-radius: 6px; padding: 2px 0 3px; text-align: center; line-height: 1.15; }
@@ -86,7 +87,6 @@ button.name:hover { background: var(--btn); }
 .name.lb small, .name.lb i { color: #fff; }
 .name.cuesrc, .name.cuesrc.on { background: var(--warn); color: #1e1e1e; }
 .name.cuesrc small, .name.cuesrc i { color: #1e1e1e; }
-.name.lbin { box-shadow: inset 0 0 0 2px var(--err); }
 
 .pan { width: 100%; height: 16px; position: relative; touch-action: none; cursor: ew-resize; }
 .pan::before { content: ""; position: absolute; left: 4px; right: 4px; top: 6px; height: 4px; border-radius: 2px; background: var(--track); }
@@ -146,6 +146,7 @@ button.name:hover { background: var(--btn); }
 .cr .name b { white-space: nowrap; font-size: 14px; }
 .strip.empty { border-style: dashed; background: none; }
 .strip.idle { opacity: .4; }
+.strip.lbsrc { border-color: var(--err); box-shadow: inset 0 0 0 1px var(--err); }
 .strip.tbsrc { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .strip.tbsrc.talk { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 .strip.extsrc { border-color: var(--ext-idle); box-shadow: inset 0 0 0 1px var(--ext-idle); }
@@ -534,7 +535,9 @@ function sendStrip(row, src) {
                   (S.mon.ext ? ": playing on Main instead of the mix" : ". Ext. In plays it on Main instead of the mix.");
     badges.appendChild(badge);
   }
-  if (badges.childElementCount) e.appendChild(badges);
+  const lbBadge = el("div", "tbbadge lb", "LB");
+  if (row === ROW_IN) badges.appendChild(lbBadge);
+  e.appendChild(badges);
 
   function write() { writeSend(row, src, dst, fader.get(), pan.get()); }
   function refresh(d) {
@@ -549,7 +552,8 @@ function sendStrip(row, src) {
     if (row === ROW_IN) {                /* an output with the same number records in its place */
       const lbOut = [];
       for (let k = 0; k < src.n; k++) if (flags(ROW_OUT, src.first + k, 0) & LOOPBACK) lbOut.push(src.first + k);
-      name.classList.toggle("lbin", lbOut.length > 0);
+      e.classList.toggle("lbsrc", lbOut.length > 0);
+      lbBadge.hidden = !lbOut.length;
       name.title = lbOut.length ? `Not recorded: the computer gets output ${lbOut.map(c => c + 1).join("/")} instead (loopback). Still reaches the mixer.` : "";
     }
     fader.muted(f & MUTE);
